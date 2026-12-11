@@ -843,6 +843,13 @@ export function twoProjects(): FakeWorld {
                     id: 'dep-blog-web-1',
                     status: 'SUCCESS',
                     createdAt: '2026-12-07T10:00:00.000Z',
+                    logs: [
+                      {
+                        timestamp: '2026-12-07T10:00:01Z',
+                        message: 'admin login with password blog-admin-password-xyz',
+                        severity: 'info',
+                      },
+                    ],
                   },
                 ],
               },
