@@ -50,6 +50,8 @@ describe.each(ERAS)('stdio, %s protocol', (era) => {
     expect(tools.map((tool) => tool.name)).toEqual(READ_TOOLS);
     const getLogs = tools.find((tool) => tool.name === 'get_logs');
     expect(getLogs?.annotations?.readOnlyHint).toBe(true);
+    // Unknown arguments are refused, and the schema says so.
+    expect(getLogs?.inputSchema.additionalProperties).toBe(false);
     expect(Object.keys(getLogs?.inputSchema.properties ?? {})).toEqual([
       'project_id',
       'environment_id',

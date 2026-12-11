@@ -17,6 +17,7 @@ added (`minimumReleaseAge`).
 | --- | --- |
 | `zod` | Validates the configuration file and every tool's arguments, with errors that name the path |
 | `@modelcontextprotocol/server` | The official MCP TypeScript SDK's server, on its v2 line: it serves both the 2026-07-28 protocol and the 2025-era one, statelessly, over stdio and HTTP. Apache-2.0 |
+| `@modelcontextprotocol/node` | The SDK's adapter from its fetch-style HTTP handler to Node's `http` server. It brings `hono` and `@hono/node-server`, which convert Node requests to web requests. Apache-2.0 |
 
 ## Development
 

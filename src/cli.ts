@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { runServe } from './commands/serve.ts';
 import { runStdio } from './commands/stdio.ts';
 import { ConfigError } from './config/errors.ts';
 import { jsonLogger } from './log.ts';
@@ -18,6 +19,17 @@ interface Values {
 }
 
 const COMMANDS: Readonly<Record<string, Command>> = {
+  serve: {
+    summary: 'Serve every configured agent over Streamable HTTP, at /mcp (needs --config)',
+    run: (values) =>
+      runServe({
+        config: values.config,
+        host: values.host,
+        port: values.port,
+        env: process.env,
+        log: jsonLogger(),
+      }),
+  },
   stdio: {
     summary:
       'Serve one agent over stdio: from the environment (RAILWAY_TOKEN), or --config with --agent',
@@ -46,6 +58,8 @@ function usage(): string {
     'Options:',
     '  --config <file>  the configuration file (default: $RAILWAY_MCP_HUB_CONFIG)',
     '  --agent <name>   stdio: the configured agent to serve as',
+    '  --host <host>    serve: the address to bind (default: server.host, or 127.0.0.1)',
+    '  --port <port>    serve: the port (default: server.port, or 8080)',
     '  -h, --help       show this help',
     '  -v, --version    show the version',
     '',
