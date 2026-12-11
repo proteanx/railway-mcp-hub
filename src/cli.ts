@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { runCheck } from './commands/check.ts';
 import { runServe } from './commands/serve.ts';
 import { runStdio } from './commands/stdio.ts';
+import { runToken } from './commands/token.ts';
 import { ConfigError } from './config/errors.ts';
 import { jsonLogger } from './log.ts';
 import { PACKAGE_NAME, VERSION } from './version.ts';
@@ -39,6 +41,20 @@ const COMMANDS: Readonly<Record<string, Command>> = {
         agent: values.agent,
         env: process.env,
         log: jsonLogger(),
+      }),
+  },
+  token: {
+    summary: 'Issue a new agent token, and print the hash the configuration stores for it',
+    run: async () => runToken((text) => process.stdout.write(text)),
+  },
+  check: {
+    summary:
+      'Validate the configuration, check every token with Railway, and show what each agent can reach',
+    run: (values) =>
+      runCheck({
+        config: values.config,
+        env: process.env,
+        write: (text) => process.stdout.write(text),
       }),
   },
 };

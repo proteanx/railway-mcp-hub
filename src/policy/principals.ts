@@ -1,4 +1,4 @@
-import { ConfigError } from '../config/errors.ts';
+import { ConfigError, formatPath } from '../config/errors.ts';
 import type { HubConfig, RailwayTokenConfig } from '../config/load.ts';
 import type { Secret } from '../config/secret.ts';
 import type { RailwayExecutor } from '../railway/client.ts';
@@ -62,7 +62,7 @@ export async function discoverScopes(
   );
   const problems = results
     .filter((result) => result.problem !== undefined)
-    .map((result) => `railwayTokens.${result.token.name}: ${result.problem}`);
+    .map((result) => `${formatPath(['railwayTokens', result.token.name])}: ${result.problem}`);
   if (problems.length > 0) {
     throw new ConfigError(problems);
   }
@@ -100,14 +100,16 @@ export function buildPrincipals(
       const token = config.railwayTokens.get(grantConfig.railwayToken);
       const scope = scopes.get(grantConfig.railwayToken);
       if (token === undefined || scope === undefined) {
-        problems.push(`agents.${agent.name}: token "${grantConfig.railwayToken}" has no scope`);
+        problems.push(
+          `${formatPath(['agents', agent.name])}: token "${grantConfig.railwayToken}" has no scope`,
+        );
         continue;
       }
       const key = `${scope.projectId}/${scope.environmentId}`;
       const other = seen.get(key);
       if (other !== undefined) {
         problems.push(
-          `agents.${agent.name}: grants "${other}" and "${token.name}" both reach environment ${scope.environmentName} of project ${scope.projectName}; keep one`,
+          `${formatPath(['agents', agent.name])}: grants "${other}" and "${token.name}" both reach environment ${scope.environmentName} of project ${scope.projectName}; keep one`,
         );
         continue;
       }

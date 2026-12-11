@@ -57,7 +57,7 @@ describe('discoverScopes', () => {
     swapped.set('shop-production', { ...production, token: staging.token });
     const error = await rejection(discoverScopes(swapped.values(), fake.client()));
     expect(error.issues).toEqual([
-      'railwayTokens.shop-production: the token in RT_SHOP_PROD is bound to environment env-shop-staging, not the pinned env-shop-prod; refusing to serve it',
+      'railwayTokens["shop-production"]: the token in RT_SHOP_PROD is bound to environment env-shop-staging, not the pinned env-shop-prod; refusing to serve it',
     ]);
   });
 
@@ -67,9 +67,9 @@ describe('discoverScopes', () => {
     const config = loadTestConfig();
     const error = await rejection(discoverScopes(config.railwayTokens.values(), fake.client()));
     expect(error.issues).toEqual([
-      'railwayTokens.shop-production: Railway does not accept the project token in RT_SHOP_PROD',
-      'railwayTokens.shop-staging: Railway does not accept the project token in RT_SHOP_STAGING',
-      'railwayTokens.blog-production: Railway does not accept the project token in RT_BLOG_PROD',
+      'railwayTokens["shop-production"]: Railway does not accept the project token in RT_SHOP_PROD',
+      'railwayTokens["shop-staging"]: Railway does not accept the project token in RT_SHOP_STAGING',
+      'railwayTokens["blog-production"]: Railway does not accept the project token in RT_BLOG_PROD',
     ]);
   });
 
@@ -84,7 +84,7 @@ describe('discoverScopes', () => {
     const config = loadTestConfig();
     const error = await rejection(discoverScopes(config.railwayTokens.values(), client));
     expect(error.issues[0]).toBe(
-      "railwayTokens.shop-production: couldn't read the token's scope: couldn't reach Railway's API",
+      `railwayTokens["shop-production"]: couldn't read the token's scope: couldn't reach Railway's API`,
     );
   });
 });
@@ -123,7 +123,7 @@ describe('buildPrincipals', () => {
     const config = loadTestConfig(json);
     const scopes = await discoverScopes(config.railwayTokens.values(), fake.client());
     expect(() => buildPrincipals(config, scopes)).toThrow(
-      'agents.shop-agent: grants "shop-production" and "shop-production-again" both reach environment production of project shop; keep one',
+      'agents["shop-agent"]: grants "shop-production" and "shop-production-again" both reach environment production of project shop; keep one',
     );
   });
 });
