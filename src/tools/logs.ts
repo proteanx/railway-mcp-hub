@@ -276,7 +276,7 @@ export const getLogs = defineTool({
     if (deployment.serviceId === null) {
       throw new RequestError(`Deployment "${deploymentId}" belongs to no service.`);
     }
-    const redactor = await redactorFor(api, deployment.serviceId, signal);
+    const redactor = await redactorFor(api, deployment.serviceId, signal, deployment.id);
 
     // Without `variables`, free text never reaches Railway: matched against
     // what Railway returns, it would tell the agent whether a secret occurs

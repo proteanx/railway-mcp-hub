@@ -629,3 +629,24 @@ export const CUSTOM_DOMAIN_CREATE = mutation<
   customDomainCreate(input: $input) { id }
 }`,
 });
+
+export interface DeploymentSnapshotVariablesData {
+  readonly deploymentSnapshot: {
+    /** Opaque map of name to value, as the deployment received them. */
+    readonly variables: unknown;
+    readonly variablesRedacted: boolean;
+  } | null;
+}
+
+/** The variables one deployment was given, which may differ from today's. */
+export const DEPLOYMENT_SNAPSHOT_VARIABLES = query<
+  DeploymentSnapshotVariablesData,
+  { readonly deploymentId: string }
+>({
+  name: 'DeploymentSnapshotVariables',
+  document: `query DeploymentSnapshotVariables($deploymentId: String!) {
+  deploymentSnapshot(deploymentId: $deploymentId) { variables variablesRedacted }
+}`,
+  opaqueFields: ['DeploymentSnapshot.variables'],
+  returnsVariableValues: true,
+});

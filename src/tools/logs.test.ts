@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FakeGraphQLError, twoProjects } from '../../test/fake-railway.ts';
 import { NOW, toolHarness } from '../../test/tools.ts';
 import { anchoredWindow, checkSearch, getLogs, newest, searchTerms } from './logs.ts';
 
@@ -108,6 +109,34 @@ describe('get_logs: deploy logs', () => {
     expect(
       (await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, since: '1h', until: '2h' })).text,
     ).toBe('since must be earlier than until.');
+  });
+});
+
+describe("get_logs: the deployment's own variables", () => {
+  it("scrubs a value the service has since changed, from the deployment's snapshot", async () => {
+    const world = twoProjects();
+    const api = world.projects[0]?.environments[0]?.services[0];
+    if (api === undefined || api.deployments[0] === undefined) {
+      throw new Error('fixture');
+    }
+    // The key in the logs was rotated after this deployment.
+    api.variables.STRIPE_SECRET_KEY = 'sk_live_shop_rotated_9876543210';
+    Object.assign(api.deployments[0], {
+      snapshotVariables: { STRIPE_SECRET_KEY: 'sk_live_shop_0123456789abcdef' },
+    });
+    const harness = await toolHarness(world);
+    const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, lines: 2 });
+    expect(result.text).toContain('payment failed: key [REDACTED:STRIPE_SECRET_KEY] rejected');
+  });
+
+  it('still answers, scrubbing current values, when Railway withholds the snapshot', async () => {
+    const harness = await toolHarness();
+    harness.fake.on('DeploymentSnapshotVariables', () => {
+      throw new FakeGraphQLError('Not Authorized');
+    });
+    const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, lines: 2 });
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain('[REDACTED:STRIPE_SECRET_KEY]');
   });
 });
 

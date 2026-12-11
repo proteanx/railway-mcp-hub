@@ -41,7 +41,8 @@ deployment's build snapshot, starting five minutes before the deployment was
 created.
 
 **Without the `variables` capability,** the output is scrubbed of the
-service's variable values and of credential shapes, and `search` and `path`
+service's variable values (current ones, and those of the deployment whose
+logs are shown) and of credential shapes, and `search` and `path`
 are applied by the hub, to the scrubbed lines, over the newest 5,000 lines
 Railway returns: `search` then matches plain words and `"quoted phrases"`,
 all of which must appear. Railway's filter operators (`OR`, `-word`,

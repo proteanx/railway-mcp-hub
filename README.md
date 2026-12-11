@@ -34,7 +34,8 @@ agent C ── hub token C ──┘   grant + capability, per call └── pr
 - **Read-only and secret-free unless granted more.** By default an agent can
   read projects, services, deployments, logs, status and domains. Variable
   tools are absent, and variable values (and credentials in URLs, bearer
-  tokens, private keys) are scrubbed from logs and settings.
+  tokens, private keys) are scrubbed from logs and settings; see
+  [docs/security.md](docs/security.md) for what scrubbing can't catch.
 - **Railway's tool names.** Tools keep the names, arguments and output
   formats of the MCP server built into Railway's CLI (`railway mcp local`),
   so prompts written for it carry over.

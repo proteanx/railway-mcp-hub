@@ -100,6 +100,47 @@ describe('Redactor', () => {
   });
 });
 
+describe('the scrubber, on the forms a secret takes', () => {
+  it('finds escaped slashes, lowercase or + encodings, and any letter case', () => {
+    const redactor = Redactor.fromVariables({
+      DATABASE_URL: 'postgresql://shop:hunter2-shop-db@db.internal/shop',
+      SPACED: 'p@ss w0rd! long',
+    });
+    expect(
+      redactor.redact('{"url":"postgresql:\\/\\/shop:hunter2-shop-db@db.internal\\/shop"}'),
+    ).toBe('{"url":"[REDACTED:DATABASE_URL]"}');
+    expect(redactor.redact('q=p%40ss%20w0rd%21%20long')).toBe('q=[REDACTED:SPACED]');
+    expect(redactor.redact('q=p%40ss+w0rd%21+long')).toBe('q=[REDACTED:SPACED]');
+    expect(redactor.redact('POSTGRESQL://SHOP:HUNTER2-SHOP-DB@DB.INTERNAL/SHOP')).toBe(
+      '[REDACTED:DATABASE_URL]',
+    );
+  });
+
+  it('scrubs a short value when its name says it is a secret, unless it is a plain word', () => {
+    const redactor = Redactor.fromVariables({
+      DB_PASSWORD: 'pa55wd!',
+      PIN: '4821',
+      AUTH_ENABLED: 'true',
+      REGION: 'eu-1',
+      API_KEY: 'abc',
+    });
+    expect(redactor.redact('login pa55wd! pin 4821 auth true region eu-1 key abc')).toBe(
+      'login [REDACTED:DB_PASSWORD] pin [REDACTED:PIN] auth true region eu-1 key abc',
+    );
+  });
+
+  it('scrubs secret-looking key=value pairs that no variable holds', () => {
+    const none = Redactor.fromVariables({});
+    expect(none.redact('retrying with password=pa55wd! now')).toBe(
+      'retrying with password=[REDACTED] now',
+    );
+    expect(none.redact('{"api_key": "zzz-123", "user": "ann"}')).toBe(
+      '{"api_key": "[REDACTED]", "user": "ann"}',
+    );
+    expect(none.redact('token: abc.def')).toBe('token: [REDACTED]');
+  });
+});
+
 describe('the scrubber on hostile input', () => {
   const redactor = Redactor.fromVariables({ A: 'some-secret-value-123' });
 

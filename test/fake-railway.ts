@@ -32,6 +32,8 @@ export interface FakeDeployment {
   readonly logs?: FakeLog[];
   readonly buildLogs?: FakeLog[];
   readonly httpLogs?: FakeHttpLog[];
+  /** The variables the deployment was given; the service's current ones if unset. */
+  readonly snapshotVariables?: Record<string, string | null>;
 }
 
 export interface FakeServiceDomain {
@@ -400,6 +402,16 @@ export class FakeRailway {
         },
       ];
       return { customDomainCreate: { id } };
+    });
+    this.on('DeploymentSnapshotVariables', (variables, scope) => {
+      const deployment = this.deploymentIn(scope, variables.deploymentId);
+      const service = scope.environment.services.find((s) => s.deployments.includes(deployment));
+      return {
+        deploymentSnapshot: {
+          variables: deployment.snapshotVariables ?? { ...service?.variables },
+          variablesRedacted: false,
+        },
+      };
     });
     this.on('EnvironmentStatus', (variables, scope) => {
       requireEnvironment(variables, scope);

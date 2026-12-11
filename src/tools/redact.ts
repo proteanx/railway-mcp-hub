@@ -1,9 +1,19 @@
 import { type GrantApi, RequestError } from '../policy/resolve.ts';
-import { VARIABLES_FOR_SERVICE_DEPLOYMENT } from '../railway/operations.ts';
+import { RailwayError } from '../railway/errors.ts';
+import {
+  DEPLOYMENT_SNAPSHOT_VARIABLES,
+  VARIABLES_FOR_SERVICE_DEPLOYMENT,
+} from '../railway/operations.ts';
 import { describeFailure } from './tool.ts';
 
 /** Shorter values are too common to scrub without mangling ordinary text. */
 export const MIN_SECRET_LENGTH = 8;
+/** The floor for a variable whose name says it is a secret. */
+export const MIN_NAMED_SECRET_LENGTH = 4;
+
+/** Names that say a variable holds a secret: PASSWORD, DB_TOKEN, API_KEY, … */
+const SECRET_NAME =
+  /(?:^|[_-])(?:PASS(?:WORD|WD)?|PWD|SECRET|TOKEN|KEY|AUTH|CREDENTIALS?|PRIVATE|SALT|PIN|OTP|SIGNATURE|CERT)(?:$|[_-])/i;
 
 /**
  * Variables that hold no secret, whose values are ordinary words, domains,
@@ -75,6 +85,10 @@ const SHAPES: readonly [RegExp, string][] = [
     `$1${REDACTED}`,
   ],
   [/\b(bearer[ \t]{1,8})([A-Za-z0-9._~+/=-]{16,4096})/gi, `$1${REDACTED}`],
+  [
+    /\b((?:password|passwd|pwd|secret|client_secret|api_?key|access_?key|auth_?token|token)["']?[ \t]{0,4}[=:][ \t]{0,4}["']?)(?!\[REDACTED)([^\s"'&,;]{1,1024})/gi,
+    `$1${REDACTED}`,
+  ],
   [/\brmh_[A-Za-z0-9_-]{43}/g, REDACTED],
   [/\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,256}/g, REDACTED],
   [/\bgh[pousr]_[A-Za-z0-9]{36,255}/g, REDACTED],
@@ -128,18 +142,34 @@ function escapeRegExp(text: string): string {
   return text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 }
 
-/** The forms a value can take in output: as is, JSON-escaped, URL-encoded, line by line. */
-function formsOf(value: string): string[] {
+/**
+ * The forms a value can take in output: as is; JSON-escaped, with or without
+ * escaped slashes; URL-encoded, loosely or strictly, with %20 or + for
+ * spaces; and, for a multi-line value such as a key, line by line.
+ */
+function formsOf(value: string, minimum: number): string[] {
   const forms = new Set<string>();
   const add = (form: string): void => {
-    if (form.length >= MIN_SECRET_LENGTH) {
+    if (form.length >= minimum) {
       forms.add(form);
     }
   };
   add(value);
   add(value.trim());
-  add(JSON.stringify(value).slice(1, -1));
-  add(encodeURIComponent(value));
+  const json = JSON.stringify(value).slice(1, -1);
+  add(json);
+  add(json.replaceAll('/', '\\/'));
+  // encodeURIComponent leaves !'()* alone, which strict encoders don't; the
+  // case of the hex digits doesn't matter, since matching ignores case.
+  const standard = encodeURIComponent(value);
+  const strict = standard.replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  for (const encoded of [standard, strict]) {
+    add(encoded);
+    add(encoded.replaceAll('%20', '+'));
+  }
   if (value.includes('\n')) {
     for (const line of value.split(/\r?\n/)) {
       add(line.trim());
@@ -161,10 +191,11 @@ export class Redactor {
   private constructor(enabled: boolean, names: ReadonlyMap<string, string>) {
     this.#enabled = enabled;
     this.#names = names;
-    // Longest first, so that a value containing another is replaced whole.
+    // Longest first, so that a value containing another is replaced whole;
+    // in any letter case, since logs sometimes change it.
     const needles = [...names.keys()].sort((a, b) => b.length - a.length);
     this.#pattern =
-      needles.length === 0 ? undefined : new RegExp(needles.map(escapeRegExp).join('|'), 'g');
+      needles.length === 0 ? undefined : new RegExp(needles.map(escapeRegExp).join('|'), 'gi');
   }
 
   /** Leaves text as it is: for a grant that may read variables anyway. */
@@ -173,16 +204,25 @@ export class Redactor {
   }
 
   /** Scrubs these variables' values, and every credential shape. */
-  static fromVariables(variables: Readonly<Record<string, string | null>>): Redactor {
+  static fromVariables(...sets: readonly Readonly<Record<string, string | null>>[]): Redactor {
     const names = new Map<string, string>();
-    for (const name of Object.keys(variables).sort()) {
-      const value = variables[name];
-      if (typeof value !== 'string' || !isSecretName(name)) {
-        continue;
-      }
-      for (const form of formsOf(value)) {
-        if (!names.has(form)) {
-          names.set(form, name);
+    for (const variables of sets) {
+      for (const name of Object.keys(variables).sort()) {
+        const value = variables[name];
+        if (typeof value !== 'string' || !isSecretName(name)) {
+          continue;
+        }
+        // A short value is scrubbed only when its name says it is a secret
+        // and it isn't a plain word, which would mangle ordinary text.
+        const minimum =
+          SECRET_NAME.test(name) && !/^[A-Za-z]*$/.test(value.trim())
+            ? MIN_NAMED_SECRET_LENGTH
+            : MIN_SECRET_LENGTH;
+        for (const form of formsOf(value, minimum)) {
+          const key = form.toLowerCase();
+          if (!names.has(key)) {
+            names.set(key, name);
+          }
         }
       }
     }
@@ -220,7 +260,10 @@ export class Redactor {
     let output =
       this.#pattern === undefined
         ? text
-        : text.replace(this.#pattern, (match) => `[REDACTED:${this.#names.get(match) ?? '?'}]`);
+        : text.replace(
+            this.#pattern,
+            (match) => `[REDACTED:${this.#names.get(match.toLowerCase()) ?? '?'}]`,
+          );
     output = scrubPrivateKeys(output);
     for (const [pattern, replacement] of SHAPES) {
       output = output.replace(pattern, replacement);
@@ -244,14 +287,17 @@ function asVariableMap(value: unknown): Record<string, string | null> | undefine
 
 /**
  * The redactor for one service's output. A grant with `variables` gets text
- * as it is. For any other, the service's variables are read to be scrubbed;
- * if they can't be read, the output is refused rather than returned
- * unscrubbed.
+ * as it is. For any other, the service's current variables are read to be
+ * scrubbed; if they can't be read, the output is refused rather than returned
+ * unscrubbed. Given the deployment whose logs are shown, its own variables
+ * are scrubbed too, which may hold values since changed; Railway may not
+ * return those, and then the current values alone apply.
  */
 export async function redactorFor(
   api: GrantApi,
   serviceId: string,
   signal: AbortSignal | undefined,
+  deploymentId?: string,
 ): Promise<Redactor> {
   if (api.grant.capabilities.has('variables')) {
     return Redactor.none();
@@ -276,9 +322,35 @@ export async function redactorFor(
   } catch (error) {
     throw refuse(describeFailure(error));
   }
-  const variables = asVariableMap(data);
-  if (variables === undefined) {
+  const current = asVariableMap(data);
+  if (current === undefined) {
     throw refuse('Railway answered in an unexpected shape');
   }
-  return Redactor.fromVariables(variables);
+  const deployed =
+    deploymentId === undefined ? undefined : await snapshotVariables(api, deploymentId, signal);
+  return deployed === undefined
+    ? Redactor.fromVariables(current)
+    : Redactor.fromVariables(current, deployed);
+}
+
+async function snapshotVariables(
+  api: GrantApi,
+  deploymentId: string,
+  signal: AbortSignal | undefined,
+): Promise<Record<string, string | null> | undefined> {
+  try {
+    const { deploymentSnapshot } = await api.readVariableValuesToScrub(
+      DEPLOYMENT_SNAPSHOT_VARIABLES,
+      { deploymentId },
+      signal,
+    );
+    return deploymentSnapshot === null || deploymentSnapshot.variablesRedacted
+      ? undefined
+      : asVariableMap(deploymentSnapshot.variables);
+  } catch (error) {
+    if (error instanceof RailwayError && error.kind === 'cancelled') {
+      throw error;
+    }
+    return undefined;
+  }
 }
