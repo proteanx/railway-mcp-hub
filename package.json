@@ -32,12 +32,14 @@
     "lint": "biome check",
     "lint:fix": "biome check --write",
     "test": "vitest run",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "schema:update": "node scripts/update-railway-schema.ts"
   },
   "packageManager": "pnpm@11.29.0+sha512.d913f9b37cd5fe6780052e809774edabb7bdcf69a6e6d9b8fd3b38bc052fa8a7d891b6c201a38fb504a07ffce2e5e8c262ef54fb8f57db62f22d353a30bc8a96",
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@types/node": "24.19.4",
+    "graphql": "17.1.0",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   },

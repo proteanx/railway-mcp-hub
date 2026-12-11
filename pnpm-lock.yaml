@@ -18,6 +18,9 @@ importers:
       '@types/node':
         specifier: 24.19.4
         version: 24.19.4
+      graphql:
+        specifier: 17.1.0
+        version: 17.1.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -394,6 +397,10 @@ packages:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
+
+  graphql@17.1.0:
+    resolution: {integrity: sha512-JKCOa7rSQNrket/JFhuua86hljUO+IIpyUHfKxlKD6FEfbrLX8jc1FDrA0KPKI+s8OspBCF/5npYccAICHXPpQ==}
+    engines: {node: ^22.0.0 || ^24.0.0 || >=26.0.0}
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -834,6 +841,8 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
+
+  graphql@17.1.0: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true

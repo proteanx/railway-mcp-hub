@@ -25,6 +25,7 @@ added (`minimumReleaseAge`).
 | `@types/node` | Node's types for the compiler, on the 24 line to match the runtime |
 | `@biomejs/biome` | Lint and format |
 | `vitest` | Tests |
+| `graphql` | Validates every GraphQL document the hub sends against the snapshot of Railway's schema in `test/fixtures/`, and builds that snapshot (`pnpm schema:update`) |
 
 ## Install scripts
 

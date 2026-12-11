@@ -71,6 +71,7 @@ Run from the repo root on Node 24 (`nvm use`) with pnpm 11.29.0.
 | `pnpm check` | Lint, typecheck and unit tests. Run before every commit |
 | `pnpm lint:fix` | Apply formatting and safe fixes |
 | `pnpm build` | Compile `src/` to `dist/` |
+| `pnpm schema:update` | Refresh the snapshot of Railway's GraphQL schema, then run `pnpm test` to find any operation it breaks |
 
 ## Dependencies
 
