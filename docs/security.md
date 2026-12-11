@@ -1,0 +1,59 @@
+# Security
+
+What the hub enforces, how, and where it stops. Read this before you give it
+a token you care about.
+
+## What it protects
+
+Railway project tokens can do anything in their environment: read every
+variable, deploy, change settings. Railway offers no read-only or narrower
+token for this. So the hub keeps the project tokens itself, and gives each
+agent a token that is useless anywhere else. Whatever an agent may do, it
+does through the hub, which checks every call.
+
+## How
+
+| Threat | What stands against it |
+| --- | --- |
+| An agent reaches a project it wasn't granted | Every call resolves to one of the calling agent's grants or fails, with the same answer whether or not the target exists. Then the hub calls Railway with that grant's project token, which Railway itself confines to one environment |
+| An agent reads secrets | Without the `variables` capability the variable tools are absent, and the call that reads variable values is refused below the tools. Logs and settings are scrubbed: each of the service's variable values (raw, JSON-escaped, URL-encoded, and line by line), and credential shapes (passwords in URLs, secret query parameters, authorization headers, bearer tokens, private keys, common token formats) |
+| An agent uses search to test guesses at a secret | Without `variables`, search words and path filters never go to Railway: the hub applies them to lines it has already scrubbed, so a guess finds nothing |
+| An agent sends its own query | It can't: the hub sends only the GraphQL documents in its code, each validated against Railway's schema in the tests, with agent input passed only as variables |
+| A JSON field carries more than expected | Documents select explicit fields; an opaque field (a deployment's `meta`) is reduced to one value before it leaves the hub, and the tests refuse any undeclared one |
+| A hub token leaks | It reaches only its agent's grants. Revoke it by removing the agent's hash and restarting. The hub stores only hashes, and accepts only its own 256-bit tokens |
+| A Railway token ends up in the wrong variable | Pins (`projectId`, `environmentId`) make the hub refuse to start; `check` and the start-up logs show every token's scope |
+| A web page drives the hub from a browser | Any request with a foreign `Origin` is refused; on a loopback bind the `Host` header must name the machine (no DNS rebinding); and every request needs a token |
+| A redirect carries a token away | The client to Railway refuses redirects, which would carry the project token header |
+| Logs leak secrets | Logs hold no token, no variable value and no tool argument |
+| A prompt injected into logs steers an agent | Output is data. Elevated tools are marked destructive in MCP, so clients that honour the hint ask before running them. Keep production read-only where you can |
+
+## Where it stops
+
+- **Secrets that aren't variables.** A value built at runtime, printed in
+  pieces, or encoded some other way (base64, say) can't be matched, and a
+  sealed variable can't be read back, so it can't be scrubbed either. Treat
+  scrubbing as a strong filter, not a proof.
+- **The hub's host holds every token.** Anyone who controls the machine or
+  container running the hub controls every project token in it. Run it where
+  agents can't: outside their sandbox, with its environment and
+  configuration out of their reach.
+- **Stdio mode is not a boundary.** There, the agent's own configuration
+  holds the Railway token, and the agent could use it directly. The access
+  level only guards against mistakes.
+- **Grants are per environment.** A grant reaches every service in its
+  environment; there is no per-service grant.
+- **Logs show the IDs an agent acted on.** Treat them as operational
+  records.
+
+## Running it
+
+- Bind to loopback (the default) when the agents are on the same machine.
+- Anywhere else, put TLS in front: a reverse proxy, or a platform that
+  terminates TLS for you. The hub serves plain HTTP and warns when bound to a
+  non-loopback address.
+- Give each agent its own token, and each token only the grants it needs.
+  Prefer `read-only` for production, and `["deploy"]` over `full` for agents
+  that only ship.
+- Pin every token, and run `check` after changing the configuration.
+- Rotate a Railway token in Railway, update its variable, and restart. Rotate
+  an agent token with `railway-mcp-hub token`.

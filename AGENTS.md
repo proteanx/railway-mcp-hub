@@ -56,10 +56,17 @@ with one, stop and ask the maintainers instead of working around it.
 
 | Path | Holds |
 | --- | --- |
-| `src/` | The server, one module or directory per concern; `src/cli.ts` is the entry point |
+| `src/cli.ts` | The entry point; `src/commands/` holds `serve`, `stdio`, `token` and `check` |
+| `src/config/` | The configuration file: schema, loading, the environment-only mode |
+| `src/auth/` | Agent tokens: issuing, hashing, recognising |
+| `src/policy/` | Capabilities, token scopes, and resolving a request to one grant |
+| `src/railway/` | The GraphQL client, and every operation the hub sends (`operations.ts`) |
+| `src/tools/` | The MCP tools, the scrubber, log filters and times |
+| `src/server/` | Serving the tools over stdio and Streamable HTTP |
 | `src/**/*.test.ts` | Unit tests, beside the code they test |
-| `test/` | End-to-end tests, shared test helpers and fixtures |
+| `test/` | End-to-end tests, the fake Railway API, shared helpers, the schema snapshot |
 | `docs/` | Documentation published with the package |
+| `scripts/` | Maintenance scripts |
 
 ## Commands
 
@@ -97,6 +104,12 @@ Run from the repo root on Node 24 (`nvm use`) with pnpm 11.29.0.
   extension; the build rewrites them to `.js`.
 - Validate every input at the boundary (configuration, tool arguments,
   HTTP requests) and keep the rest of the code working on typed values.
+- A tool is a `defineTool` with its capability, and reaches Railway only
+  through its scope: `scope.grant()` resolves the request among the caller's
+  grants and checks the capability, and returns the one `GrantApi` the tool
+  may use. Never construct a `GrantApi` or call the client in a tool.
+- Every tool is listed in `src/tools/index.ts` and documented in
+  `docs/tools.md`; the docs test checks both.
 - A tool reports a failure the agent can act on as a tool error with a
   plain message that names what to change. It never includes a stack
   trace, a token or a variable value.
