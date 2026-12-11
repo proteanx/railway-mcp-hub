@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { describeAccess } from '../policy/capabilities.ts';
 import { projectsOf } from '../policy/resolve.ts';
-import { PROJECT_SERVICES, type ProjectServicesData } from '../railway/operations.ts';
 import { projectId } from './args.ts';
 import { defineTool } from './tool.ts';
 
@@ -48,39 +47,29 @@ export const listProjects = defineTool({
   },
 });
 
-const MAX_PAGES = 20;
-
 export const listServices = defineTool({
   name: 'list_services',
   description:
-    'List all services in a Railway project. If no project_id is provided, uses the only project you can access.',
+    'List the services in a Railway project, as far as your environments in it reach. If no project_id is provided, uses the only project you can access.',
   capability: null,
   inputSchema: z.strictObject({ project_id: projectId }),
   annotations: { title: 'List services', ...READ },
   async run(args, scope) {
-    const api = scope.project(args.project_id);
-    const services: { id: string; name: string }[] = [];
-    let name = api.grant.scope.projectName;
-    let after: string | null = null;
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const data: ProjectServicesData = await api.execute(
-        PROJECT_SERVICES,
-        { id: api.grant.scope.projectId, after },
-        scope.context.signal,
-      );
-      name = data.project.name;
-      services.push(...data.project.services.edges.map((edge) => edge.node));
-      const { pageInfo } = data.project.services;
-      if (!pageInfo.hasNextPage || pageInfo.endCursor === null) {
-        break;
+    // The services with an instance in an environment the agent may see: a
+    // service only in another environment is that environment's business.
+    const apis = scope.projectGrants(args.project_id);
+    const services = new Map<string, { readonly id: string; readonly name: string }>();
+    for (const api of apis) {
+      for (const service of await scope.context.services.list(api, true, scope.context.signal)) {
+        services.set(service.id, service);
       }
-      after = pageInfo.endCursor;
     }
-    let output = `## Services in project: ${name}\n\n`;
-    for (const service of services) {
+    const sorted = [...services.values()].sort((a, b) => a.name.localeCompare(b.name));
+    let output = `## Services in project: ${apis[0]?.grant.scope.projectName ?? ''}\n\n`;
+    for (const service of sorted) {
       output += `- ${service.name} (id: ${service.id})\n`;
     }
-    if (services.length === 0) {
+    if (sorted.length === 0) {
       output += 'No services found.\n';
     }
     return output;

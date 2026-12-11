@@ -158,33 +158,6 @@ export const DEPLOYMENT = query<DeploymentData, { readonly id: string }>({
 
 // --- Projects, services and deployments --------------------------------------
 
-export interface ProjectServicesData {
-  readonly project: {
-    readonly name: string;
-    readonly services: {
-      readonly edges: readonly { readonly node: { readonly id: string; readonly name: string } }[];
-      readonly pageInfo: PageInfo;
-    };
-  };
-}
-
-/** A project's services, a page at a time. */
-export const PROJECT_SERVICES = query<
-  ProjectServicesData,
-  { readonly id: string; readonly after: string | null }
->({
-  name: 'ProjectServices',
-  document: `query ProjectServices($id: String!, $after: String) {
-  project(id: $id) {
-    name
-    services(first: 100, after: $after) {
-      edges { node { id name } }
-      pageInfo { hasNextPage endCursor }
-    }
-  }
-}`,
-});
-
 export interface DeploymentsData {
   readonly deployments: {
     readonly edges: readonly {

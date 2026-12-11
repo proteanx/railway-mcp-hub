@@ -54,10 +54,10 @@ export interface ToolScope {
   /** The grant for these arguments, checked for the tool's capability. */
   grant(projectArg: string | undefined, environmentArg: string | undefined): GrantApi;
   /**
-   * Any grant of one project, for project-wide reads (its services). Only a
-   * tool that needs no capability may use it.
+   * Every grant the caller holds in one project, for reads across its
+   * environments. Only a tool that needs no capability may use it.
    */
-  project(projectArg: string | undefined): GrantApi;
+  projectGrants(projectArg: string | undefined): GrantApi[];
   /** A service of the grant's environment, by ID or name. */
   service(api: GrantApi, serviceArg: string | undefined): Promise<ServiceRef>;
 }
@@ -123,17 +123,13 @@ function scopeFor(
       }
       return api;
     },
-    project(projectArg) {
+    projectGrants(projectArg) {
       if (spec.capability !== null) {
         throw new Error(`${spec.name} needs a capability and may not read project-wide`);
       }
       const group = resolveProject(context.principal, projectArg);
       target.projectId = group.projectId;
-      const [first] = group.grants;
-      if (first === undefined) {
-        throw new Error('a project group has no grant');
-      }
-      return new GrantApi(first, context.railway);
+      return group.grants.map((grant) => new GrantApi(grant, context.railway));
     },
     async service(api, serviceArg) {
       const service = await context.services.resolve(api, serviceArg, context.signal);

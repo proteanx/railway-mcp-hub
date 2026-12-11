@@ -16,7 +16,7 @@ refused.
 | --- | --- | --- |
 | `whoami` | none | The agent, and each project and environment it can reach with its access there |
 | `list_projects` | none | The agent's projects, each with its environments and access |
-| `list_services` | `project_id` | `## Services in project: <name>`, then `- <service> (id: <id>)` lines |
+| `list_services` | `project_id` | `## Services in project: <name>`, then `- <service> (id: <id>)` lines: the services that run in your environments of it, not those only in others |
 | `list_deployments` | `project_id`, `environment_id`, `service_id`, `limit` (1 to 100, default 20) | `<id> \| <status> \| <created at> \| <commit hash or ->` lines, newest first |
 | `environment_status` | `project_id`, `environment_id` | A table of service, latest status, active deployments, latest deploy time |
 | `get_service_config` | `project_id`, `environment_id`, `service_id` | Source, root directory, build command, builder, start command, replicas, sleep, health check path, and the number of the service's own variables |

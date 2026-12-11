@@ -174,28 +174,6 @@ export class FakeRailway {
         },
       };
     });
-    this.on('ProjectServices', (variables, scope) => {
-      if (variables.id !== scope.project.id) {
-        throw new FakeGraphQLError(NOT_AUTHORIZED);
-      }
-      const services = new Map<string, FakeService>();
-      for (const environment of scope.project.environments) {
-        for (const service of environment.services) {
-          services.set(service.id, service);
-        }
-      }
-      return {
-        project: {
-          name: scope.project.name,
-          services: {
-            edges: [...services.values()].map((service) => ({
-              node: { id: service.id, name: service.name },
-            })),
-            pageInfo: { hasNextPage: false, endCursor: null },
-          },
-        },
-      };
-    });
     this.on('Deployments', (variables, scope) => {
       const input = variables.input as Variables;
       requireEnvironment(input, scope);

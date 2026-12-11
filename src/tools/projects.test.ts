@@ -47,7 +47,22 @@ describe('list_services', () => {
       isError: false,
       text: '## Services in project: shop\n\n- api (id: svc-shop-api)\n- worker (id: svc-shop-worker)\n',
     });
-    expect(harness.fake.tokensUsed()).toEqual(['token-shop-production']);
+    expect(harness.fake.tokensUsed()).toEqual(['token-shop-production', 'token-shop-staging']);
+  });
+
+  it("leaves out services of environments the agent can't see", async () => {
+    const harness = await toolHarness();
+    const shop = harness.principals.get('shop-agent');
+    const staging = shop?.grants.find((grant) => grant.scope.environmentName === 'staging');
+    if (shop === undefined || staging === undefined) {
+      throw new Error('fixture');
+    }
+    const result = await listServices.call(
+      {},
+      { ...harness.context('shop-agent'), principal: { name: 'staging-only', grants: [staging] } },
+    );
+    // worker runs only in production.
+    expect(result.text).toBe('## Services in project: shop\n\n- api (id: svc-shop-api)\n');
   });
 
   it("refuses another agent's project without calling Railway", async () => {

@@ -70,7 +70,7 @@ describe('defineTool', () => {
       inputSchema: z.strictObject({}),
       annotations: {},
       async run(_args, scope) {
-        scope.project(undefined);
+        scope.projectGrants(undefined);
         return 'should not get here';
       },
     });
