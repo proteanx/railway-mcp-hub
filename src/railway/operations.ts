@@ -155,3 +155,107 @@ export const DEPLOYMENT = query<DeploymentData, { readonly id: string }>({
   }
 }`,
 });
+
+// --- Projects, services and deployments --------------------------------------
+
+export interface ProjectServicesData {
+  readonly project: {
+    readonly name: string;
+    readonly services: {
+      readonly edges: readonly { readonly node: { readonly id: string; readonly name: string } }[];
+      readonly pageInfo: PageInfo;
+    };
+  };
+}
+
+/** A project's services, a page at a time. */
+export const PROJECT_SERVICES = query<
+  ProjectServicesData,
+  { readonly id: string; readonly after: string | null }
+>({
+  name: 'ProjectServices',
+  document: `query ProjectServices($id: String!, $after: String) {
+  project(id: $id) {
+    name
+    services(first: 100, after: $after) {
+      edges { node { id name } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`,
+});
+
+export interface DeploymentsData {
+  readonly deployments: {
+    readonly edges: readonly {
+      readonly node: {
+        readonly id: string;
+        readonly status: string;
+        readonly createdAt: string;
+        /** Opaque: read only its commit hash. */
+        readonly meta: unknown;
+      };
+    }[];
+  };
+}
+
+export interface DeploymentsVariables {
+  readonly input: {
+    readonly projectId: string;
+    readonly environmentId: string;
+    readonly serviceId: string;
+  };
+  readonly first: number;
+}
+
+/** A service's most recent deployments in one environment, newest first. */
+export const DEPLOYMENTS = query<DeploymentsData, DeploymentsVariables>({
+  name: 'Deployments',
+  document: `query Deployments($input: DeploymentListInput!, $first: Int) {
+  deployments(input: $input, first: $first) {
+    edges { node { id status createdAt meta } }
+  }
+}`,
+  opaqueFields: ['Deployment.meta'],
+});
+
+export interface EnvironmentStatusData {
+  readonly environment: {
+    readonly id: string;
+    readonly name: string;
+    readonly serviceInstances: {
+      readonly edges: readonly {
+        readonly node: {
+          readonly serviceName: string;
+          readonly latestDeployment: { readonly status: string; readonly createdAt: string } | null;
+          readonly activeDeployments: readonly { readonly id: string }[];
+        };
+      }[];
+      readonly pageInfo: PageInfo;
+    };
+  };
+}
+
+/** Every service instance of an environment with its deployment state. */
+export const ENVIRONMENT_STATUS = query<
+  EnvironmentStatusData,
+  { readonly environmentId: string; readonly projectId: string; readonly after: string | null }
+>({
+  name: 'EnvironmentStatus',
+  document: `query EnvironmentStatus($environmentId: String!, $projectId: String!, $after: String) {
+  environment(id: $environmentId, projectId: $projectId) {
+    id
+    name
+    serviceInstances(first: 100, after: $after) {
+      edges {
+        node {
+          serviceName
+          latestDeployment { status createdAt }
+          activeDeployments { id }
+        }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`,
+});

@@ -172,6 +172,73 @@ export class FakeRailway {
         },
       };
     });
+    this.on('ProjectServices', (variables, scope) => {
+      if (variables.id !== scope.project.id) {
+        throw new FakeGraphQLError(NOT_AUTHORIZED);
+      }
+      const services = new Map<string, FakeService>();
+      for (const environment of scope.project.environments) {
+        for (const service of environment.services) {
+          services.set(service.id, service);
+        }
+      }
+      return {
+        project: {
+          name: scope.project.name,
+          services: {
+            edges: [...services.values()].map((service) => ({
+              node: { id: service.id, name: service.name },
+            })),
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      };
+    });
+    this.on('Deployments', (variables, scope) => {
+      const input = variables.input as Variables;
+      requireEnvironment(input, scope);
+      const service = serviceIn(scope, input.serviceId);
+      return {
+        deployments: {
+          edges: service.deployments.slice(0, Number(variables.first ?? 20)).map((deployment) => ({
+            node: {
+              id: deployment.id,
+              status: deployment.status,
+              createdAt: deployment.createdAt,
+              meta: deployment.meta ?? null,
+            },
+          })),
+        },
+      };
+    });
+    this.on('EnvironmentStatus', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      return {
+        environment: {
+          id: scope.environment.id,
+          name: scope.environment.name,
+          serviceInstances: {
+            edges: scope.environment.services.map((service) => {
+              const latest = service.deployments[0];
+              return {
+                node: {
+                  serviceName: service.name,
+                  latestDeployment:
+                    latest === undefined
+                      ? null
+                      : { status: latest.status, createdAt: latest.createdAt },
+                  activeDeployments: service.deployments
+                    .filter((deployment) => deployment.status === 'SUCCESS')
+                    .slice(0, 1)
+                    .map((deployment) => ({ id: deployment.id })),
+                },
+              };
+            }),
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      };
+    });
   }
 
   /** Adds or replaces the handler for one operation. */
