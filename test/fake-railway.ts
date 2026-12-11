@@ -347,6 +347,16 @@ export class FakeRailway {
       this.deploymentIn(scope, variables.id);
       return { deploymentRestart: true };
     });
+    this.on('VariableCollectionUpsert', (variables, scope) => {
+      const input = variables.input as Variables;
+      requireEnvironment(input, scope);
+      const service = serviceIn(scope, input.serviceId);
+      Object.assign(service.variables, input.variables as Record<string, string>);
+      if (input.skipDeploys !== true) {
+        this.newDeployment(service);
+      }
+      return { variableCollectionUpsert: true };
+    });
     this.on('EnvironmentStatus', (variables, scope) => {
       requireEnvironment(variables, scope);
       return {

@@ -578,3 +578,19 @@ export const DEPLOYMENT_RESTART = mutation<
   deploymentRestart(id: $id)
 }`,
 });
+
+/** Sets several variables of a service at once, redeploying unless skipped. */
+export const VARIABLE_COLLECTION_UPSERT = mutation<
+  { readonly variableCollectionUpsert: boolean },
+  {
+    readonly input: ServiceVariablesInput & {
+      readonly variables: Readonly<Record<string, string>>;
+      readonly skipDeploys: boolean;
+    };
+  }
+>({
+  name: 'VariableCollectionUpsert',
+  document: `mutation VariableCollectionUpsert($input: VariableCollectionUpsertInput!) {
+  variableCollectionUpsert(input: $input)
+}`,
+});
