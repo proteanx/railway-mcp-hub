@@ -56,25 +56,69 @@ const REDACTED = '[REDACTED]';
  * Credentials recognisable by shape, scrubbed whether or not a variable holds
  * them: passwords in URLs, secret query parameters, authorization values,
  * private keys, and widely used token formats.
+ *
+ * Every quantifier is bounded, so that a line built to make a pattern
+ * backtrack (log text is written by whoever reaches the service) costs time
+ * proportional to its length, not its square.
  */
 const SHAPES: readonly [RegExp, string][] = [
-  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, REDACTED],
-  [/\b([a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)(?!\[REDACTED)([^\s@/]+)(@)/gi, `$1${REDACTED}$3`],
   [
-    /([?&](?:access_token|refresh_token|id_token|token|api_key|apikey|key|secret|client_secret|password|passwd|pwd|signature|sig|auth|code)=)(?!\[REDACTED)([^&\s"'#]+)/gi,
+    /\b([a-z][a-z0-9+.-]{0,31}:(?:\/|\\\/){2}[^\s:@/\\]{0,256}:)(?!\[REDACTED)([^\s@/\\]{1,256})(@)/gi,
+    `$1${REDACTED}$3`,
+  ],
+  [
+    /([?&](?:access_token|refresh_token|id_token|token|api_key|apikey|key|secret|client_secret|password|passwd|pwd|signature|sig|auth|code)=)(?!\[REDACTED)([^&\s"'#]{1,2048})/gi,
     `$1${REDACTED}`,
   ],
   [
-    /\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:bearer|basic|token|digest)?\s*)([A-Za-z0-9._~+/=-]{8,})/gi,
+    /\b((?:proxy-)?authorization["']?[ \t]{0,8}[:=][ \t]{0,8}["']?(?:(?:bearer|basic|token|digest)[ \t]{1,8})?)([A-Za-z0-9._~+/=-]{8,4096})/gi,
     `$1${REDACTED}`,
   ],
-  [/\b(bearer\s+)([A-Za-z0-9._~+/=-]{16,})/gi, `$1${REDACTED}`],
+  [/\b(bearer[ \t]{1,8})([A-Za-z0-9._~+/=-]{16,4096})/gi, `$1${REDACTED}`],
   [/\brmh_[A-Za-z0-9_-]{43}/g, REDACTED],
-  [/\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}/g, REDACTED],
-  [/\bgh[pousr]_[A-Za-z0-9]{36,}/g, REDACTED],
-  [/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, REDACTED],
+  [/\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,256}/g, REDACTED],
+  [/\bgh[pousr]_[A-Za-z0-9]{36,255}/g, REDACTED],
+  [/\bxox[abposr]-[A-Za-z0-9-]{10,256}/g, REDACTED],
   [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, REDACTED],
 ];
+
+const KEY_BEGIN = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----/g;
+const KEY_END = /-----END [A-Z ]{0,40}PRIVATE KEY-----/g;
+/** Longer than any PEM private key; a "key" past this isn't one. */
+const MAX_KEY_LENGTH = 16_384;
+
+/**
+ * Replaces PEM private keys. A scan, not a regular expression: with many
+ * BEGIN markers and no END, a pattern would search on from each marker,
+ * while this remembers where the next END is, so the whole text is read
+ * about once.
+ */
+export function scrubPrivateKeys(text: string): string {
+  let output = '';
+  let copied = 0;
+  let end: { readonly start: number; readonly stop: number } | null | undefined;
+  for (const begin of text.matchAll(KEY_BEGIN)) {
+    if (begin.index < copied) {
+      continue;
+    }
+    if (end === undefined || (end !== null && end.start < begin.index)) {
+      KEY_END.lastIndex = begin.index;
+      const found = KEY_END.exec(text);
+      end = found === null ? null : { start: found.index, stop: found.index + found[0].length };
+    }
+    if (end === null) {
+      break;
+    }
+    if (end.stop - begin.index <= MAX_KEY_LENGTH) {
+      output += `${text.slice(copied, begin.index)}${REDACTED}`;
+      copied = end.stop;
+    }
+  }
+  return copied === 0 ? text : output + text.slice(copied);
+}
+
+/** Lines scrubbed between yields to the event loop, so one call can't starve the rest. */
+const LINES_PER_TURN = 200;
 
 function isSecretName(name: string): boolean {
   return !NON_SECRET_NAMES.has(name) && !NON_SECRET_PATTERNS.some((pattern) => pattern.test(name));
@@ -145,6 +189,30 @@ export class Redactor {
     return new Redactor(true, names);
   }
 
+  /**
+   * Scrubs many lines, yielding to the event loop between batches so that a
+   * large answer doesn't hold up other agents' requests, and stopping if the
+   * call is cancelled.
+   */
+  async redactAll(lines: readonly string[], signal?: AbortSignal): Promise<string[]> {
+    if (!this.#enabled) {
+      return [...lines];
+    }
+    const output: string[] = [];
+    for (let start = 0; start < lines.length; start += LINES_PER_TURN) {
+      if (start > 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      if (signal?.aborted === true) {
+        throw new RequestError('The request was cancelled.');
+      }
+      for (const line of lines.slice(start, start + LINES_PER_TURN)) {
+        output.push(this.redact(line));
+      }
+    }
+    return output;
+  }
+
   redact(text: string): string {
     if (!this.#enabled) {
       return text;
@@ -153,6 +221,7 @@ export class Redactor {
       this.#pattern === undefined
         ? text
         : text.replace(this.#pattern, (match) => `[REDACTED:${this.#names.get(match) ?? '?'}]`);
+    output = scrubPrivateKeys(output);
     for (const [pattern, replacement] of SHAPES) {
       output = output.replace(pattern, replacement);
     }

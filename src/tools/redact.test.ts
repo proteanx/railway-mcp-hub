@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { toolHarness } from '../../test/tools.ts';
 import { GrantApi, RequestError, resolveGrant } from '../policy/resolve.ts';
 import { RailwayClient } from '../railway/client.ts';
-import { Redactor, redactorFor } from './redact.ts';
+import { Redactor, redactorFor, scrubPrivateKeys } from './redact.ts';
 
 describe('Redactor', () => {
   const redactor = Redactor.fromVariables({
@@ -97,6 +97,52 @@ describe('Redactor', () => {
     expect(Redactor.none().redact('postgresql://u:p@h sk_live_0123456789abcdefABCD')).toBe(
       'postgresql://u:p@h sk_live_0123456789abcdefABCD',
     );
+  });
+});
+
+describe('the scrubber on hostile input', () => {
+  const redactor = Redactor.fromVariables({ A: 'some-secret-value-123' });
+
+  it('takes time in proportion to a line, not its square', () => {
+    for (const input of [
+      `${'a.'.repeat(40_000)}a`,
+      `authorization:${' '.repeat(40_000)}`,
+      `bearer${' '.repeat(40_000)}x`,
+      `x://${'b'.repeat(80_000)}`,
+      `?token=${'c'.repeat(80_000)}`,
+      '-----BEGIN RSA PRIVATE KEY-----'.repeat(50_000),
+    ]) {
+      const started = performance.now();
+      redactor.redact(input);
+      expect(performance.now() - started, input.slice(0, 30)).toBeLessThan(250);
+    }
+  });
+
+  it('yields to other work between batches, and stops when cancelled', async () => {
+    const lines = Array.from({ length: 1000 }, (_, index) => `line ${index} some-secret-value-123`);
+    let ticked = false;
+    setImmediate(() => {
+      ticked = true;
+    });
+    const scrubbed = await redactor.redactAll(lines);
+    expect(ticked).toBe(true);
+    expect(scrubbed[999]).toBe('line 999 [REDACTED:A]');
+    const controller = new AbortController();
+    controller.abort();
+    await expect(redactor.redactAll(lines, controller.signal)).rejects.toThrow('cancelled');
+  });
+});
+
+describe('scrubPrivateKeys', () => {
+  it('replaces whole keys, and leaves unmatched markers and the text around alone', () => {
+    const key = '-----BEGIN EC PRIVATE KEY-----\nMHcCAQEE\n-----END EC PRIVATE KEY-----';
+    expect(scrubPrivateKeys(`a ${key} b ${key} c`)).toBe('a [REDACTED] b [REDACTED] c');
+    expect(scrubPrivateKeys('-----BEGIN RSA PRIVATE KEY----- no end')).toBe(
+      '-----BEGIN RSA PRIVATE KEY----- no end',
+    );
+    const huge = `-----BEGIN RSA PRIVATE KEY-----${'x'.repeat(20_000)}-----END RSA PRIVATE KEY-----`;
+    expect(scrubPrivateKeys(huge)).toBe(huge);
+    expect(scrubPrivateKeys('plain')).toBe('plain');
   });
 });
 

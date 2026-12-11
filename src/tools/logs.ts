@@ -309,8 +309,13 @@ export const getLogs = defineTool({
         },
         signal,
       );
-      entries = newest(data.httpLogs, fetchCount).map((log) => {
-        const path = redactor.redact(log.path);
+      const logs = newest(data.httpLogs, fetchCount);
+      const paths = await redactor.redactAll(
+        logs.map((log) => log.path),
+        signal,
+      );
+      entries = logs.map((log, index) => {
+        const path = paths[index] ?? '';
         const text = `${log.method} ${path} ${log.httpStatus} ${log.totalDuration}ms`;
         return { line: `[${log.timestamp}] ${text}`, text, path };
       });
@@ -347,8 +352,13 @@ export const getLogs = defineTool({
         );
         logs = data.deploymentLogs;
       }
-      entries = newest(logs, fetchCount).map((log) => {
-        const text = redactor.redact(log.message);
+      const kept = newest(logs, fetchCount);
+      const messages = await redactor.redactAll(
+        kept.map((log) => log.message),
+        signal,
+      );
+      entries = kept.map((log, index) => {
+        const text = messages[index] ?? '';
         return { line: `[${log.timestamp}] ${text}`, text };
       });
     }
