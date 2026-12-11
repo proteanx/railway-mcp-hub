@@ -315,6 +315,38 @@ export class FakeRailway {
         },
       };
     });
+    this.on('LatestDeployment', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      const latest = serviceIn(scope, variables.serviceId).deployments[0];
+      return {
+        serviceInstance: {
+          latestDeployment:
+            latest === undefined
+              ? null
+              : { id: latest.id, status: latest.status, canRedeploy: latest.status !== 'REMOVED' },
+        },
+      };
+    });
+    this.on('DeploymentRedeploy', (variables, scope) => {
+      const source = this.deploymentIn(scope, variables.id);
+      const service = scope.environment.services.find((s) => s.deployments.includes(source));
+      const created = this.newDeployment(service, source.snapshotId);
+      return { deploymentRedeploy: { id: created.id } };
+    });
+    this.on('ServiceInstanceDeployLatestCommit', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      this.newDeployment(serviceIn(scope, variables.serviceId));
+      return { serviceInstanceDeploy: true };
+    });
+    this.on('ServiceInstanceDeployCommit', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      const created = this.newDeployment(serviceIn(scope, variables.serviceId));
+      return { serviceInstanceDeployV2: created.id };
+    });
+    this.on('DeploymentRestart', (variables, scope) => {
+      this.deploymentIn(scope, variables.id);
+      return { deploymentRestart: true };
+    });
     this.on('EnvironmentStatus', (variables, scope) => {
       requireEnvironment(variables, scope);
       return {
@@ -393,6 +425,24 @@ export class FakeRailway {
       }
     }
     return undefined;
+  }
+
+  #created = 0;
+
+  /** Adds a deployment at the head of a service's list, as a new deploy would. */
+  newDeployment(service: FakeService | undefined, snapshotId?: string): FakeDeployment {
+    if (service === undefined) {
+      throw new FakeGraphQLError(NOT_AUTHORIZED);
+    }
+    this.#created += 1;
+    const created: FakeDeployment = {
+      id: `dep-new-${this.#created}`,
+      status: 'INITIALIZING',
+      createdAt: '2026-12-10T12:00:00.000Z',
+      ...(snapshotId === undefined ? {} : { snapshotId }),
+    };
+    service.deployments.unshift(created);
+    return created;
   }
 
   /** A deployment of the token's environment, or a refusal like Railway's. */

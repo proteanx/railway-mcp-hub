@@ -509,3 +509,72 @@ export const DOMAINS = query<DomainsData, ServiceVariablesInput>({
   }
 }`,
 });
+
+// --- Deploying ---------------------------------------------------------------
+
+export interface LatestDeploymentData {
+  readonly serviceInstance: {
+    readonly latestDeployment: {
+      readonly id: string;
+      readonly status: string;
+      readonly canRedeploy: boolean;
+    } | null;
+  };
+}
+
+/** A service instance's latest deployment, as Railway's CLI picks it. */
+export const LATEST_DEPLOYMENT = query<
+  LatestDeploymentData,
+  { readonly environmentId: string; readonly serviceId: string }
+>({
+  name: 'LatestDeployment',
+  document: `query LatestDeployment($environmentId: String!, $serviceId: String!) {
+  serviceInstance(environmentId: $environmentId, serviceId: $serviceId) {
+    latestDeployment { id status canRedeploy }
+  }
+}`,
+});
+
+/** Redeploys a deployment's build as a new deployment. */
+export const DEPLOYMENT_REDEPLOY = mutation<
+  { readonly deploymentRedeploy: { readonly id: string } },
+  { readonly id: string }
+>({
+  name: 'DeploymentRedeploy',
+  document: `mutation DeploymentRedeploy($id: String!) {
+  deploymentRedeploy(id: $id) { id }
+}`,
+});
+
+/** Deploys the latest commit or image of the service's configured source. */
+export const SERVICE_INSTANCE_DEPLOY_LATEST = mutation<
+  { readonly serviceInstanceDeploy: boolean },
+  { readonly environmentId: string; readonly serviceId: string }
+>({
+  name: 'ServiceInstanceDeployLatestCommit',
+  document: `mutation ServiceInstanceDeployLatestCommit($environmentId: String!, $serviceId: String!) {
+  serviceInstanceDeploy(environmentId: $environmentId, serviceId: $serviceId, latestCommit: true)
+}`,
+});
+
+/** Deploys one commit of the service's repository, once; returns the deployment ID. */
+export const SERVICE_INSTANCE_DEPLOY_COMMIT = mutation<
+  { readonly serviceInstanceDeployV2: string },
+  { readonly environmentId: string; readonly serviceId: string; readonly commitSha: string }
+>({
+  name: 'ServiceInstanceDeployCommit',
+  document: `mutation ServiceInstanceDeployCommit($environmentId: String!, $serviceId: String!, $commitSha: String!) {
+  serviceInstanceDeployV2(environmentId: $environmentId, serviceId: $serviceId, commitSha: $commitSha)
+}`,
+});
+
+/** Restarts a deployment's running instances, without rebuilding. */
+export const DEPLOYMENT_RESTART = mutation<
+  { readonly deploymentRestart: boolean },
+  { readonly id: string }
+>({
+  name: 'DeploymentRestart',
+  document: `mutation DeploymentRestart($id: String!) {
+  deploymentRestart(id: $id)
+}`,
+});
