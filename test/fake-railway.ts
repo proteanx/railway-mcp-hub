@@ -1,0 +1,411 @@
+/**
+ * A fake of Railway's GraphQL API for tests. It answers the hub's operations
+ * from an in-memory world, enforces each project token's scope the way
+ * Railway does (anything outside it answers "Not Authorized" with HTTP 200),
+ * and records which token every call carried, so tests can prove that each
+ * request used the right one.
+ */
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { RailwayClient } from '../src/railway/client.ts';
+
+export interface FakeLog {
+  readonly timestamp: string;
+  readonly message: string;
+  readonly severity?: string;
+}
+
+export interface FakeHttpLog {
+  readonly timestamp: string;
+  readonly method: string;
+  readonly path: string;
+  readonly httpStatus: number;
+  readonly totalDuration: number;
+}
+
+export interface FakeDeployment {
+  readonly id: string;
+  status: string;
+  readonly createdAt: string;
+  readonly snapshotId?: string;
+  readonly meta?: Record<string, unknown>;
+  readonly logs?: FakeLog[];
+  readonly buildLogs?: FakeLog[];
+  readonly httpLogs?: FakeHttpLog[];
+}
+
+export interface FakeServiceDomain {
+  readonly id: string;
+  readonly domain: string;
+  readonly suffix?: string;
+  readonly targetPort?: number;
+  readonly syncStatus: string;
+}
+
+export interface FakeCustomDomain {
+  readonly id: string;
+  readonly domain: string;
+  readonly targetPort?: number;
+  readonly syncStatus: string;
+  readonly verified: boolean;
+  readonly certificateStatus: string;
+  readonly verificationToken?: string;
+  readonly verificationDnsHost?: string;
+  readonly dnsRecords: readonly {
+    readonly hostlabel: string;
+    readonly recordType: string;
+    readonly requiredValue: string;
+    readonly currentValue: string;
+    readonly status: string;
+    readonly zone: string;
+  }[];
+}
+
+export interface FakeService {
+  readonly id: string;
+  readonly name: string;
+  readonly deployments: FakeDeployment[];
+  /** Rendered values; null for a sealed variable. */
+  readonly variables: Record<string, string | null>;
+  readonly instance?: {
+    readonly source?: { readonly repo?: string; readonly image?: string };
+    readonly rootDirectory?: string;
+    readonly buildCommand?: string;
+    readonly builder?: string;
+    readonly startCommand?: string;
+    readonly numReplicas?: number;
+    readonly sleepApplication?: boolean;
+    readonly healthcheckPath?: string;
+  };
+  readonly serviceDomains?: FakeServiceDomain[];
+  readonly customDomains?: FakeCustomDomain[];
+}
+
+export interface FakeEnvironment {
+  readonly id: string;
+  readonly name: string;
+  readonly services: FakeService[];
+}
+
+export interface FakeProject {
+  readonly id: string;
+  readonly name: string;
+  readonly environments: FakeEnvironment[];
+}
+
+export interface FakeWorld {
+  readonly projects: FakeProject[];
+  /** Project token value to the one environment it is bound to. */
+  readonly tokens: Record<string, { readonly projectId: string; readonly environmentId: string }>;
+}
+
+export interface RecordedCall {
+  readonly operation: string;
+  readonly token: string | undefined;
+  readonly variables: Record<string, unknown>;
+}
+
+export interface GraphQLResult {
+  readonly data?: unknown;
+  readonly errors?: readonly { readonly message: string }[];
+}
+
+type Variables = Record<string, unknown>;
+
+interface Scope {
+  readonly project: FakeProject;
+  readonly environment: FakeEnvironment;
+}
+
+/** Thrown inside a handler to answer with a GraphQL error. */
+export class FakeGraphQLError extends Error {}
+
+const NOT_AUTHORIZED = 'Not Authorized';
+
+export type Handler = (variables: Variables, scope: Scope, world: FakeRailway) => unknown;
+
+export class FakeRailway {
+  readonly world: FakeWorld;
+  readonly calls: RecordedCall[] = [];
+  readonly #handlers = new Map<string, Handler>();
+
+  constructor(world: FakeWorld) {
+    this.world = world;
+    this.on('ProjectToken', (_, scope) => ({
+      projectToken: {
+        projectId: scope.project.id,
+        environmentId: scope.environment.id,
+        project: { name: scope.project.name },
+        environment: { name: scope.environment.name },
+      },
+    }));
+    this.on('EnvironmentServices', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      return {
+        environment: {
+          serviceInstances: {
+            edges: scope.environment.services.map((service) => ({
+              node: { serviceId: service.id, serviceName: service.name },
+            })),
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      };
+    });
+    this.on('Deployment', (variables, scope) => {
+      const found = this.findDeployment(String(variables.id));
+      if (found === undefined) {
+        throw new FakeGraphQLError('Deployment not found');
+      }
+      if (found.environment !== scope.environment) {
+        throw new FakeGraphQLError(NOT_AUTHORIZED);
+      }
+      return {
+        deployment: {
+          id: found.deployment.id,
+          status: found.deployment.status,
+          createdAt: found.deployment.createdAt,
+          projectId: found.project.id,
+          environmentId: found.environment.id,
+          serviceId: found.service.id,
+          snapshotId: found.deployment.snapshotId ?? null,
+        },
+      };
+    });
+  }
+
+  /** Adds or replaces the handler for one operation. */
+  on(operation: string, handler: Handler): this {
+    this.#handlers.set(operation, handler);
+    return this;
+  }
+
+  /** Answers one GraphQL request as Railway would. */
+  handle(operation: string, variables: Variables, token: string | undefined): GraphQLResult {
+    this.calls.push({ operation, token, variables });
+    const bound = token === undefined ? undefined : this.world.tokens[token];
+    const project = this.world.projects.find((p) => p.id === bound?.projectId);
+    const environment = project?.environments.find((e) => e.id === bound?.environmentId);
+    if (project === undefined || environment === undefined) {
+      return { data: null, errors: [{ message: NOT_AUTHORIZED }] };
+    }
+    const handler = this.#handlers.get(operation);
+    if (handler === undefined) {
+      return { errors: [{ message: `the fake has no handler for ${operation}` }] };
+    }
+    try {
+      return { data: handler(variables, { project, environment }, this) };
+    } catch (error) {
+      if (error instanceof FakeGraphQLError) {
+        return { data: null, errors: [{ message: error.message }] };
+      }
+      throw error;
+    }
+  }
+
+  findDeployment(id: string):
+    | {
+        readonly project: FakeProject;
+        readonly environment: FakeEnvironment;
+        readonly service: FakeService;
+        readonly deployment: FakeDeployment;
+      }
+    | undefined {
+    for (const project of this.world.projects) {
+      for (const environment of project.environments) {
+        for (const service of environment.services) {
+          const deployment = service.deployments.find((d) => d.id === id);
+          if (deployment !== undefined) {
+            return { project, environment, service, deployment };
+          }
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /** The tokens that reached the API, in order. */
+  tokensUsed(): (string | undefined)[] {
+    return this.calls.map((call) => call.token);
+  }
+
+  /** A fetch that answers from this fake, for an in-process client. */
+  readonly fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as { operationName: string; variables?: Variables };
+    const token = new Headers(init?.headers).get('project-access-token') ?? undefined;
+    const result = this.handle(body.operationName, body.variables ?? {}, token);
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof globalThis.fetch;
+
+  /** A real client wired to this fake. */
+  client(): RailwayClient {
+    return new RailwayClient({
+      apiUrl: 'https://railway.test/graphql',
+      fetch: this.fetch,
+      retryDelayMs: 0,
+    });
+  }
+
+  /** Serves the fake over HTTP on a random loopback port. */
+  async listen(): Promise<{ readonly url: string; close(): Promise<void> }> {
+    const server: Server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          operationName: string;
+          variables?: Variables;
+        };
+        const header = req.headers['project-access-token'];
+        const result = this.handle(
+          body.operationName,
+          body.variables ?? {},
+          typeof header === 'string' ? header : undefined,
+        );
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(result));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    return {
+      url: `http://127.0.0.1:${port}/graphql`,
+      close: () =>
+        new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        ),
+    };
+  }
+}
+
+/** Refuses a request for another project or environment than the token's. */
+export function requireEnvironment(variables: Variables, scope: Scope): void {
+  if (
+    (variables.projectId !== undefined && variables.projectId !== scope.project.id) ||
+    (variables.environmentId !== undefined && variables.environmentId !== scope.environment.id)
+  ) {
+    throw new FakeGraphQLError(NOT_AUTHORIZED);
+  }
+}
+
+/** Finds a service of the token's environment, or refuses like Railway. */
+export function serviceIn(scope: Scope, serviceId: unknown): FakeService {
+  const service = scope.environment.services.find((s) => s.id === serviceId);
+  if (service === undefined) {
+    throw new FakeGraphQLError(NOT_AUTHORIZED);
+  }
+  return service;
+}
+
+/** The standard world: project shop with two environments, project blog with one. */
+export function twoProjects(): FakeWorld {
+  return {
+    tokens: {
+      'token-shop-production': { projectId: 'proj-shop', environmentId: 'env-shop-prod' },
+      'token-shop-staging': { projectId: 'proj-shop', environmentId: 'env-shop-staging' },
+      'token-blog-production': { projectId: 'proj-blog', environmentId: 'env-blog-prod' },
+    },
+    projects: [
+      {
+        id: 'proj-shop',
+        name: 'shop',
+        environments: [
+          {
+            id: 'env-shop-prod',
+            name: 'production',
+            services: [
+              {
+                id: 'svc-shop-api',
+                name: 'api',
+                variables: {
+                  DATABASE_URL: 'postgresql://shop:hunter2-shop-db@db.internal:5432/shop',
+                  STRIPE_SECRET_KEY: 'sk_live_shop_0123456789abcdef',
+                  PORT: '8080',
+                  RAILWAY_PUBLIC_DOMAIN: 'api-shop.up.railway.app',
+                  SEALED_SECRET: null,
+                },
+                deployments: [
+                  {
+                    id: 'dep-shop-api-2',
+                    status: 'SUCCESS',
+                    createdAt: '2026-12-09T10:00:00.000Z',
+                    snapshotId: 'snap-shop-api-2',
+                    meta: {
+                      commitHash: 'abc1234def',
+                      commitMessage: 'fix checkout',
+                      reason: 'deploy',
+                    },
+                  },
+                  {
+                    id: 'dep-shop-api-1',
+                    status: 'REMOVED',
+                    createdAt: '2026-12-01T10:00:00.000Z',
+                    snapshotId: 'snap-shop-api-1',
+                    meta: {},
+                  },
+                ],
+              },
+              {
+                id: 'svc-shop-worker',
+                name: 'worker',
+                variables: { QUEUE_PASSWORD: 'queue-password-shop' },
+                deployments: [
+                  {
+                    id: 'dep-shop-worker-1',
+                    status: 'CRASHED',
+                    createdAt: '2026-12-08T10:00:00.000Z',
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            id: 'env-shop-staging',
+            name: 'staging',
+            services: [
+              {
+                id: 'svc-shop-api',
+                name: 'api',
+                variables: { DATABASE_URL: 'postgresql://shop:staging-pass-123@db.internal/shop' },
+                deployments: [
+                  {
+                    id: 'dep-shop-api-staging-1',
+                    status: 'SUCCESS',
+                    createdAt: '2026-12-09T09:00:00.000Z',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'proj-blog',
+        name: 'blog',
+        environments: [
+          {
+            id: 'env-blog-prod',
+            name: 'production',
+            services: [
+              {
+                id: 'svc-blog-web',
+                name: 'web',
+                variables: { ADMIN_PASSWORD: 'blog-admin-password-xyz' },
+                deployments: [
+                  {
+                    id: 'dep-blog-web-1',
+                    status: 'SUCCESS',
+                    createdAt: '2026-12-07T10:00:00.000Z',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}

@@ -127,3 +127,31 @@ export const ENVIRONMENT_SERVICES = query<EnvironmentServicesData, EnvironmentSe
   }
 }`,
 });
+
+export interface DeploymentData {
+  readonly deployment: {
+    readonly id: string;
+    readonly status: string;
+    readonly createdAt: string;
+    readonly projectId: string;
+    readonly environmentId: string;
+    readonly serviceId: string | null;
+    readonly snapshotId: string | null;
+  };
+}
+
+/** One deployment, with what the hub needs to check it belongs to a grant. */
+export const DEPLOYMENT = query<DeploymentData, { readonly id: string }>({
+  name: 'Deployment',
+  document: `query Deployment($id: String!) {
+  deployment(id: $id) {
+    id
+    status
+    createdAt
+    projectId
+    environmentId
+    serviceId
+    snapshotId
+  }
+}`,
+});

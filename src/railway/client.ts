@@ -30,12 +30,22 @@ interface GraphQLResponse {
   readonly errors?: readonly GraphQLErrorEntry[];
 }
 
+/** What the rest of the hub needs from a Railway client; tests supply a fake. */
+export interface RailwayExecutor {
+  execute<TData, TVariables>(
+    operation: Operation<TData, TVariables>,
+    variables: TVariables,
+    token: Secret,
+    signal?: AbortSignal,
+  ): Promise<TData>;
+}
+
 /**
  * Sends the hub's fixed operations to Railway's GraphQL API with one project
  * token. Queries are retried once after a network or gateway error; mutations
  * never are, since a retry could apply them twice.
  */
-export class RailwayClient {
+export class RailwayClient implements RailwayExecutor {
   readonly #apiUrl: string;
   readonly #fetch: typeof globalThis.fetch;
   readonly #timeoutMs: number;
