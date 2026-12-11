@@ -1,0 +1,25 @@
+# Dependencies. pnpm only: a stray npm or yarn lockfile never enters the repo.
+node_modules/
+package-lock.json
+yarn.lock
+
+# Build output
+dist/
+coverage/
+*.tsbuildinfo
+
+# Secrets and deployment config never enter the repo.
+.env
+.env.*
+!.env.example
+
+# OS and editor
+.DS_Store
+*.log
+
+# Agent, MCP and editor config, and scratch.
+.claude/
+.codex/
+.mcp.json
+.zed/
+.tmp/

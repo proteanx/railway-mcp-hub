@@ -1,0 +1,18 @@
+# A single package: with no `packages:` field this file covers the root alone,
+# and pnpm reads the settings below from it.
+
+# Supply-chain quarantine: never resolve a version published less than 7 days
+# ago, including transitive dependencies. Because this is set explicitly,
+# pnpm 11 treats it as strict and fails instead of falling back to a younger
+# version. Do not add minimumReleaseAgeExclude entries without the
+# maintainers' approval.
+minimumReleaseAge: 10080 # minutes (7 days)
+
+# Pin exact versions in package.json.
+saveExact: true
+
+# Dependency install scripts are blocked unless decided here: true runs a
+# package's script, false declines it. pnpm 11 fails an install whose
+# dependency has a script this map doesn't list (ERR_PNPM_IGNORED_BUILDS).
+# Record the reason for every entry in docs/dependencies.md.
+allowBuilds: {}
