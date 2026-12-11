@@ -594,3 +594,38 @@ export const VARIABLE_COLLECTION_UPSERT = mutation<
   variableCollectionUpsert(input: $input)
 }`,
 });
+
+// --- Configuring -------------------------------------------------------------
+
+/** Generates a Railway domain for a service. */
+export const SERVICE_DOMAIN_CREATE = mutation<
+  { readonly serviceDomainCreate: { readonly id: string } },
+  {
+    readonly input: {
+      readonly environmentId: string;
+      readonly serviceId: string;
+      readonly targetPort: number | null;
+    };
+  }
+>({
+  name: 'ServiceDomainCreate',
+  document: `mutation ServiceDomainCreate($input: ServiceDomainCreateInput!) {
+  serviceDomainCreate(input: $input) { id }
+}`,
+});
+
+/** Adds a custom domain to a service. */
+export const CUSTOM_DOMAIN_CREATE = mutation<
+  { readonly customDomainCreate: { readonly id: string } },
+  {
+    readonly input: ServiceVariablesInput & {
+      readonly domain: string;
+      readonly targetPort: number | null;
+    };
+  }
+>({
+  name: 'CustomDomainCreate',
+  document: `mutation CustomDomainCreate($input: CustomDomainCreateInput!) {
+  customDomainCreate(input: $input) { id }
+}`,
+});

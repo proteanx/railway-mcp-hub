@@ -1,6 +1,6 @@
 import { redeploy, restartDeployment } from './deploy.ts';
 import { environmentStatus, listDeployments } from './deployments.ts';
-import { domainStatus, listDomains } from './domains.ts';
+import { domainStatus, generateDomain, listDomains } from './domains.ts';
 import { getLogs } from './logs.ts';
 import { listProjects, listServices, whoami } from './projects.ts';
 import { getServiceConfig } from './services.ts';
@@ -22,4 +22,5 @@ export const ALL_TOOLS: readonly Tool[] = [
   restartDeployment,
   listVariables,
   setVariables,
+  generateDomain,
 ];

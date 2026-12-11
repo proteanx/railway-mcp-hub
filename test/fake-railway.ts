@@ -77,8 +77,8 @@ export interface FakeService {
     readonly sleepApplication?: boolean;
     readonly healthcheckPath?: string;
   };
-  readonly serviceDomains?: FakeServiceDomain[];
-  readonly customDomains?: FakeCustomDomain[];
+  serviceDomains?: FakeServiceDomain[];
+  customDomains?: FakeCustomDomain[];
 }
 
 export interface FakeEnvironment {
@@ -356,6 +356,50 @@ export class FakeRailway {
         this.newDeployment(service);
       }
       return { variableCollectionUpsert: true };
+    });
+    this.on('ServiceDomainCreate', (variables, scope) => {
+      const input = variables.input as Variables;
+      requireEnvironment(input, scope);
+      const service = serviceIn(scope, input.serviceId);
+      const id = `sd-new-${(service.serviceDomains?.length ?? 0) + 1}`;
+      service.serviceDomains = [
+        ...(service.serviceDomains ?? []),
+        {
+          id,
+          domain: `${service.name}-generated.up.railway.app`,
+          ...(typeof input.targetPort === 'number' ? { targetPort: input.targetPort } : {}),
+          syncStatus: 'CREATING',
+        },
+      ];
+      return { serviceDomainCreate: { id } };
+    });
+    this.on('CustomDomainCreate', (variables, scope) => {
+      const input = variables.input as Variables;
+      requireEnvironment(input, scope);
+      const service = serviceIn(scope, input.serviceId);
+      const id = `cd-new-${(service.customDomains?.length ?? 0) + 1}`;
+      const domain = String(input.domain);
+      service.customDomains = [
+        ...(service.customDomains ?? []),
+        {
+          id,
+          domain,
+          syncStatus: 'CREATING',
+          verified: false,
+          certificateStatus: 'CERTIFICATE_STATUS_TYPE_UNSPECIFIED',
+          dnsRecords: [
+            {
+              hostlabel: domain.split('.')[0] ?? '',
+              recordType: 'DNS_RECORD_TYPE_CNAME',
+              requiredValue: 'xyz789.up.railway.app',
+              currentValue: '',
+              status: 'DNS_RECORD_STATUS_REQUIRES_UPDATE',
+              zone: domain.split('.').slice(1).join('.'),
+            },
+          ],
+        },
+      ];
+      return { customDomainCreate: { id } };
     });
     this.on('EnvironmentStatus', (variables, scope) => {
       requireEnvironment(variables, scope);

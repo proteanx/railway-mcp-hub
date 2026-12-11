@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import type { GrantApi, ServiceRef } from '../policy/resolve.ts';
 import { RequestError } from '../policy/resolve.ts';
-import { type DnsRecord, DOMAINS, type DomainsData } from '../railway/operations.ts';
+import {
+  CUSTOM_DOMAIN_CREATE,
+  type DnsRecord,
+  DOMAINS,
+  type DomainsData,
+  SERVICE_DOMAIN_CREATE,
+} from '../railway/operations.ts';
 import { serviceScope } from './args.ts';
 import { defineTool } from './tool.ts';
 
@@ -176,5 +182,79 @@ export const domainStatus = defineTool({
       throw new RequestError(`Domain '${args.domain}' not found on the selected service.`);
     }
     return formatDomainDetails(found);
+  },
+});
+
+const HOSTNAME =
+  /^(?:\*\.)?(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export const generateDomain = defineTool({
+  name: 'generate_domain',
+  description:
+    "Add a domain to a service. If 'domain' is provided, creates a custom domain and returns required DNS records. If omitted, generates a Railway service domain (or returns existing domains). Needs the configure capability.",
+  capability: 'configure',
+  inputSchema: z.strictObject({
+    ...serviceScope,
+    domain: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(HOSTNAME, 'must be a domain name such as "api.example.com"')
+      .optional()
+      .describe(
+        'Custom domain to add (e.g. "api.example.com"). If omitted, generates a Railway service domain.',
+      ),
+    port: z.number().int().min(1).max(65535).optional().describe('Target port for the domain.'),
+  }),
+  annotations: {
+    title: 'Generate domain',
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: true,
+  },
+  async run(args, scope) {
+    const { signal } = scope.context;
+    const api = scope.grant(args.project_id, args.environment_id);
+    const service = await scope.service(api, args.service_id);
+    const created = async (id: string, kind: string): Promise<string> => {
+      const found = findDomain(await fetchDomains(api, service, signal), id);
+      return found === undefined
+        ? `${kind} created (id: ${id}).`
+        : `${kind} created.\n\n${formatDomainDetails(found)}`;
+    };
+
+    if (args.domain !== undefined) {
+      const data = await api.execute(
+        CUSTOM_DOMAIN_CREATE,
+        {
+          input: {
+            domain: args.domain,
+            projectId: api.grant.scope.projectId,
+            environmentId: api.grant.scope.environmentId,
+            serviceId: service.id,
+            targetPort: args.port ?? null,
+          },
+        },
+        signal,
+      );
+      return created(data.customDomainCreate.id, 'Custom domain');
+    }
+    const existing = await fetchDomains(api, service, signal);
+    if (existing.length > 0) {
+      return `Existing domains:\n${formatDomains(existing)}`;
+    }
+    const data = await api.execute(
+      SERVICE_DOMAIN_CREATE,
+      {
+        input: {
+          environmentId: api.grant.scope.environmentId,
+          serviceId: service.id,
+          targetPort: args.port ?? null,
+        },
+      },
+      signal,
+    );
+    return created(data.serviceDomainCreate.id, 'Service domain');
   },
 });
