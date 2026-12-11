@@ -250,6 +250,71 @@ export class FakeRailway {
       );
       return { httpLogs: overLimit(logs, variables.beforeLimit) };
     });
+    this.on('ServiceInstanceConfig', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      const instance = serviceIn(scope, variables.serviceId).instance ?? {};
+      return {
+        serviceInstance: {
+          source:
+            instance.source === undefined
+              ? null
+              : { repo: instance.source.repo ?? null, image: instance.source.image ?? null },
+          rootDirectory: instance.rootDirectory ?? null,
+          buildCommand: instance.buildCommand ?? null,
+          builder: instance.builder ?? 'RAILPACK',
+          startCommand: instance.startCommand ?? null,
+          numReplicas: instance.numReplicas ?? null,
+          sleepApplication: instance.sleepApplication ?? null,
+          healthcheckPath: instance.healthcheckPath ?? null,
+        },
+      };
+    });
+    this.on('EnvironmentVariableNames', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      const names = scope.environment.services.flatMap((service) =>
+        Object.keys(service.variables)
+          .filter((name) => !name.startsWith('RAILWAY_'))
+          .map((name) => ({ node: { name, serviceId: service.id } })),
+      );
+      names.push({ node: { name: 'SHARED_FLAG', serviceId: null as unknown as string } });
+      return {
+        environment: {
+          variables: { edges: names, pageInfo: { hasNextPage: false, endCursor: null } },
+        },
+      };
+    });
+    this.on('Domains', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      const service = serviceIn(scope, variables.serviceId);
+      return {
+        domains: {
+          serviceDomains: (service.serviceDomains ?? []).map((domain) => ({
+            id: domain.id,
+            domain: domain.domain,
+            targetPort: domain.targetPort ?? null,
+            syncStatus: domain.syncStatus,
+          })),
+          customDomains: (service.customDomains ?? []).map((domain) => ({
+            id: domain.id,
+            domain: domain.domain,
+            targetPort: domain.targetPort ?? null,
+            syncStatus: domain.syncStatus,
+            status: {
+              verified: domain.verified,
+              verificationDnsHost: domain.verificationDnsHost ?? null,
+              verificationToken: domain.verificationToken ?? null,
+              certificateStatus: domain.certificateStatus,
+              certificateStatusDetailed: null,
+              certificateErrorMessage: null,
+              certificateErrorType: null,
+              certificateRetryable: null,
+              cdnProvider: null,
+              dnsRecords: domain.dnsRecords,
+            },
+          })),
+        },
+      };
+    });
     this.on('EnvironmentStatus', (variables, scope) => {
       requireEnvironment(variables, scope);
       return {
@@ -492,6 +557,45 @@ export function twoProjects(): FakeWorld {
               {
                 id: 'svc-shop-api',
                 name: 'api',
+                instance: {
+                  source: { repo: 'example/shop' },
+                  rootDirectory: '/api',
+                  buildCommand: 'pnpm build',
+                  builder: 'RAILPACK',
+                  startCommand: 'node dist/server.js --stripe-key=sk_live_shop_0123456789abcdef',
+                  numReplicas: 2,
+                  sleepApplication: false,
+                  healthcheckPath: '/healthz',
+                },
+                serviceDomains: [
+                  {
+                    id: 'sd-shop-api',
+                    domain: 'api-shop.up.railway.app',
+                    targetPort: 8080,
+                    syncStatus: 'ACTIVE',
+                  },
+                ],
+                customDomains: [
+                  {
+                    id: 'cd-shop-api',
+                    domain: 'api.shop.example',
+                    syncStatus: 'ACTIVE',
+                    verified: false,
+                    certificateStatus: 'CERTIFICATE_STATUS_TYPE_VALIDATING_OWNERSHIP',
+                    verificationToken: 'railway-verify=abc123',
+                    verificationDnsHost: '_railway-verify.api.shop.example',
+                    dnsRecords: [
+                      {
+                        hostlabel: 'api',
+                        recordType: 'DNS_RECORD_TYPE_CNAME',
+                        requiredValue: 'abc123.up.railway.app',
+                        currentValue: '',
+                        status: 'DNS_RECORD_STATUS_REQUIRES_UPDATE',
+                        zone: 'shop.example',
+                      },
+                    ],
+                  },
+                ],
                 variables: {
                   DATABASE_URL: 'postgresql://shop:hunter2-shop-db@db.internal:5432/shop',
                   STRIPE_SECRET_KEY: 'sk_live_shop_0123456789abcdef',

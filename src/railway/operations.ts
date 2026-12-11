@@ -379,3 +379,133 @@ export const HTTP_LOGS = query<
   }
 }`,
 });
+
+// --- Service configuration ---------------------------------------------------
+
+export interface ServiceInstanceConfigData {
+  readonly serviceInstance: {
+    readonly source: { readonly repo: string | null; readonly image: string | null } | null;
+    readonly rootDirectory: string | null;
+    readonly buildCommand: string | null;
+    readonly builder: string;
+    readonly startCommand: string | null;
+    readonly numReplicas: number | null;
+    readonly sleepApplication: boolean | null;
+    readonly healthcheckPath: string | null;
+  };
+}
+
+/** A service instance's settings, field by field. */
+export const SERVICE_INSTANCE_CONFIG = query<
+  ServiceInstanceConfigData,
+  { readonly environmentId: string; readonly serviceId: string }
+>({
+  name: 'ServiceInstanceConfig',
+  document: `query ServiceInstanceConfig($environmentId: String!, $serviceId: String!) {
+  serviceInstance(environmentId: $environmentId, serviceId: $serviceId) {
+    source { repo image }
+    rootDirectory
+    buildCommand
+    builder
+    startCommand
+    numReplicas
+    sleepApplication
+    healthcheckPath
+  }
+}`,
+});
+
+export interface EnvironmentVariableNamesData {
+  readonly environment: {
+    readonly variables: {
+      readonly edges: readonly {
+        readonly node: { readonly name: string; readonly serviceId: string | null };
+      }[];
+      readonly pageInfo: PageInfo;
+    };
+  };
+}
+
+/** The names of an environment's variables; Railway's Variable type has no value. */
+export const ENVIRONMENT_VARIABLE_NAMES = query<
+  EnvironmentVariableNamesData,
+  { readonly environmentId: string; readonly projectId: string; readonly after: string | null }
+>({
+  name: 'EnvironmentVariableNames',
+  document: `query EnvironmentVariableNames($environmentId: String!, $projectId: String!, $after: String) {
+  environment(id: $environmentId, projectId: $projectId) {
+    variables(first: 500, after: $after) {
+      edges { node { name serviceId } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`,
+});
+
+// --- Domains -----------------------------------------------------------------
+
+export interface DnsRecord {
+  readonly hostlabel: string;
+  readonly recordType: string;
+  readonly requiredValue: string;
+  readonly currentValue: string;
+  readonly status: string;
+  readonly zone: string;
+}
+
+export interface DomainsData {
+  readonly domains: {
+    readonly serviceDomains: readonly {
+      readonly id: string;
+      readonly domain: string;
+      readonly targetPort: number | null;
+      readonly syncStatus: string;
+    }[];
+    readonly customDomains: readonly {
+      readonly id: string;
+      readonly domain: string;
+      readonly targetPort: number | null;
+      readonly syncStatus: string;
+      readonly status: {
+        readonly verified: boolean;
+        readonly verificationDnsHost: string | null;
+        readonly verificationToken: string | null;
+        readonly certificateStatus: string;
+        readonly certificateStatusDetailed: string | null;
+        readonly certificateErrorMessage: string | null;
+        readonly certificateErrorType: string | null;
+        readonly certificateRetryable: boolean | null;
+        readonly cdnProvider: string | null;
+        readonly dnsRecords: readonly DnsRecord[];
+      };
+    }[];
+  };
+}
+
+/** A service's Railway and custom domains in one environment. */
+export const DOMAINS = query<DomainsData, ServiceVariablesInput>({
+  name: 'Domains',
+  document: `query Domains($environmentId: String!, $projectId: String!, $serviceId: String!) {
+  domains(environmentId: $environmentId, projectId: $projectId, serviceId: $serviceId) {
+    serviceDomains { id domain targetPort syncStatus }
+    customDomains {
+      id
+      domain
+      targetPort
+      syncStatus
+      status {
+        verified
+        verificationDnsHost
+        verificationToken
+        certificateStatus
+        certificateStatusDetailed
+        certificateErrorMessage
+        certificateErrorType
+        certificateRetryable
+        cdnProvider
+        dnsRecords { hostlabel recordType requiredValue currentValue status zone }
+      }
+    }
+  }
+}`,
+});

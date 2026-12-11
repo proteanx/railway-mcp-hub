@@ -34,6 +34,10 @@ const NEVER_SELECTED = new Set(['ProjectToken.displayToken']);
 const SENSITIVE_NAME = /token|secret|password|credential|private|api_?key/i;
 const SENSITIVE_BUT_SAFE = new Map<string, string>([
   ['Query.projectToken', 'returns the scope of the token in the header, never a token'],
+  [
+    'CustomDomainStatus.verificationToken',
+    'a value the domain owner publishes in a DNS TXT record to prove ownership',
+  ],
 ]);
 
 interface SelectedField {
