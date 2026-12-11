@@ -73,6 +73,12 @@ reached; narrow the window with `since` and `until`, or with a filter
 Railway applies (`level`; for HTTP logs `method`, `status` or
 `request_id`), to search earlier.
 
+Variables Railway sets that hold no secret (domains, IDs, git metadata,
+`PORT`, `NODE_ENV`) aren't scrubbed, and neither are the parts of its
+database templates' connections other than the password: user, host, port,
+database name and data directory (`PGUSER`, `REDISHOST`, `MYSQLDATABASE`,
+…). Their passwords, and the URLs that hold them, are.
+
 ## `deploy`
 
 | Tool | Arguments | Does |

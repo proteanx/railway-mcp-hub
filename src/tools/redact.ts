@@ -57,6 +57,30 @@ const NON_SECRET_NAMES = new Set([
   'TZ',
   'LANG',
   'PYTHONUNBUFFERED',
+  // Railway's database templates: the connection's parts other than its
+  // password, whose defaults (postgres, root, default, mongo, railway) are
+  // public. The passwords and the URLs that hold them stay secret.
+  'PGUSER',
+  'PGHOST',
+  'PGPORT',
+  'PGDATABASE',
+  'PGDATA',
+  'POSTGRES_USER',
+  'POSTGRES_DB',
+  'MYSQLUSER',
+  'MYSQLHOST',
+  'MYSQLPORT',
+  'MYSQLDATABASE',
+  'MYSQL_DATABASE',
+  'REDISUSER',
+  'REDISHOST',
+  'REDISPORT',
+  'MONGOUSER',
+  'MONGOHOST',
+  'MONGOPORT',
+  'MONGO_INITDB_ROOT_USERNAME',
+  'SSL_CERT_DAYS',
+  'RAILWAY_DEPLOYMENT_DRAINING_SECONDS',
 ]);
 const NON_SECRET_PATTERNS = [/^RAILWAY_SERVICE_[A-Z0-9_]+_URL$/, /^(NIXPACKS|RAILPACK)_/];
 

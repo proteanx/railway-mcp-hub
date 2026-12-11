@@ -37,6 +37,29 @@ describe('Redactor', () => {
     );
   });
 
+  it("leaves the non-secret parts of Railway's database templates alone", () => {
+    const postgres = Redactor.fromVariables({
+      PGUSER: 'postgres',
+      POSTGRES_USER: 'postgres',
+      PGDATA: '/var/lib/postgresql/data/pgdata',
+      PGHOST: 'postgres.railway.internal',
+      PGPASSWORD: 'Xk2mP9vQ4rT7wZ1y',
+      DATABASE_URL: 'postgresql://postgres:Xk2mP9vQ4rT7wZ1y@postgres.railway.internal:5432/railway',
+    });
+    expect(
+      postgres.redact(
+        'image ghcr.io/railwayapp-templates/postgres-ssl:18, data in /var/lib/postgresql/data/pgdata, password Xk2mP9vQ4rT7wZ1y',
+      ),
+    ).toBe(
+      'image ghcr.io/railwayapp-templates/postgres-ssl:18, data in /var/lib/postgresql/data/pgdata, password [REDACTED:PGPASSWORD]',
+    );
+    expect(
+      postgres.redact(
+        'connecting to postgresql://postgres:Xk2mP9vQ4rT7wZ1y@postgres.railway.internal:5432/railway',
+      ),
+    ).toBe('connecting to [REDACTED:DATABASE_URL]');
+  });
+
   it('finds a value JSON-escaped, URL-encoded, and line by line', () => {
     const tricky = Redactor.fromVariables({
       QUOTED: 'pa"ss\\word-123',
