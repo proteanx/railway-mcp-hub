@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { ConfigError } from './errors.ts';
-import { loadConfigFile, readTokenVariable, resolveConfig } from './load.ts';
+import { loadConfigFile, narrowToAgent, readTokenVariable, resolveConfig } from './load.ts';
 import { parseConfig } from './schema.ts';
 
 const HASH = 'c'.repeat(64);
@@ -131,5 +131,26 @@ describe('loadConfigFile', () => {
     );
     const file = writeConfig('{"agents": ');
     expect(() => loadConfigFile(file, {})).toThrow(`${file}: not valid JSON`);
+  });
+});
+
+describe('narrowToAgent', () => {
+  it('keeps one agent and only the tokens it is granted', () => {
+    const config = parseConfig({
+      railwayTokens: { a: { env: 'T_A' }, b: { env: 'T_B' } },
+      agents: {
+        first: { tokenSha256: HASH, grants: [{ railwayToken: 'a' }] },
+        second: { tokenSha256: 'd'.repeat(64), grants: [{ railwayToken: 'b' }] },
+      },
+    });
+    const narrowed = narrowToAgent(config, 'first');
+    expect(narrowed.agents.map((agent) => agent.name)).toEqual(['first']);
+    expect(narrowed.railwayTokens.map((token) => token.name)).toEqual(['a']);
+    expect(resolveConfig(narrowed, { T_A: TOKEN }).warnings).toEqual([
+      expect.stringMatching(/^railwayTokens\.a: not pinned/),
+    ]);
+    expect(() => narrowToAgent(config, 'third')).toThrow(
+      '--agent: the configuration has no agent named "third"',
+    );
   });
 });

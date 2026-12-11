@@ -1,7 +1,11 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Client } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ENV, standardConfigJson } from './config.ts';
 import { FakeRailway, twoProjects } from './fake-railway.ts';
 import { callText, connectStdio, ERAS } from './mcp.ts';
 
@@ -107,5 +111,49 @@ describe('stdio startup', () => {
     expect((failure as { stderr: string }).stderr).toContain(
       'RAILWAY_MCP_HUB_ACCESS: "admin" is not read-only, full, or a comma-separated list',
     );
+  });
+});
+
+describe('stdio as one agent of a configuration', () => {
+  it("reads only that agent's tokens, and logs nothing of the others", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'rmh-stdio-')), 'hub.json');
+    writeFileSync(file, JSON.stringify(standardConfigJson(api.url)));
+    // Blog's token is not in this environment, and isn't needed.
+    const env = { RT_SHOP_PROD: ENV.RT_SHOP_PROD, RT_SHOP_STAGING: ENV.RT_SHOP_STAGING };
+    const client = await connectStdio('modern', env, [
+      'stdio',
+      '--config',
+      file,
+      '--agent',
+      'shop-agent',
+    ]);
+    expect((await callText(client, 'whoami')).text).toContain('Logged in as shop-agent');
+    await client.close();
+    // Not spawnSync: the fake API answers from this process's event loop.
+    const child = spawn(
+      process.execPath,
+      [CLI, 'stdio', '--config', file, '--agent', 'shop-agent'],
+      {
+        env: { ...process.env, ...env },
+        stdio: ['pipe', 'ignore', 'pipe'],
+      },
+    );
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+    await new Promise<void>((resolve) => {
+      const wait = setInterval(() => {
+        if (stderr.includes('"event":"listening"')) {
+          clearInterval(wait);
+          resolve();
+        }
+      }, 20);
+    });
+    child.stdin.end();
+    expect(await exited).toBe(0);
+    expect(stderr).toContain('"agent":"shop-agent"');
+    expect(stderr).not.toMatch(/blog/i);
   });
 });

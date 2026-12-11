@@ -130,8 +130,25 @@ export function resolveConfig(parsed: ParsedConfig, env: Environment): LoadedCon
   };
 }
 
-/** Reads, validates and resolves a configuration file. */
-export function loadConfigFile(path: string, env: Environment): LoadedConfig {
+/**
+ * Keeps one agent and the Railway tokens it is granted, so that nothing of
+ * any other agent's is read or logged: for serving that agent alone.
+ */
+export function narrowToAgent(parsed: ParsedConfig, agentName: string): ParsedConfig {
+  const agent = parsed.agents.find((candidate) => candidate.name === agentName);
+  if (agent === undefined) {
+    throw new ConfigError([`--agent: the configuration has no agent named "${agentName}"`]);
+  }
+  const granted = new Set(agent.grants.map((grant) => grant.railwayToken));
+  return {
+    ...parsed,
+    agents: [agent],
+    railwayTokens: parsed.railwayTokens.filter((token) => granted.has(token.name)),
+  };
+}
+
+/** Reads and validates a configuration file, without reading any token. */
+export function readConfigFile(path: string): ParsedConfig {
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
@@ -147,5 +164,10 @@ export function loadConfigFile(path: string, env: Environment): LoadedConfig {
   } catch (error) {
     throw new ConfigError([`${path}: not valid JSON (${(error as Error).message})`]);
   }
-  return resolveConfig(parseConfig(json), env);
+  return parseConfig(json);
+}
+
+/** Reads, validates and resolves a configuration file. */
+export function loadConfigFile(path: string, env: Environment): LoadedConfig {
+  return resolveConfig(readConfigFile(path), env);
 }

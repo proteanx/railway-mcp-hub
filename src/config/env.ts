@@ -20,7 +20,7 @@ export function parseAccessVariable(value: string | undefined): AccessSpec {
   if (text === '') {
     return 'read-only';
   }
-  if (text in ACCESS_PRESETS) {
+  if (Object.hasOwn(ACCESS_PRESETS, text)) {
     return text as keyof typeof ACCESS_PRESETS;
   }
   const list = text.split(',').map((part) => part.trim());

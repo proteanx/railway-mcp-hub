@@ -121,7 +121,9 @@ railway-mcp-hub check --config <file>
   checks. Every other path is 404. It stops cleanly on SIGTERM or SIGINT.
 - **`stdio`** serves one agent over stdin and stdout: from the environment
   alone (`RAILWAY_TOKEN`, `RAILWAY_MCP_HUB_ACCESS`), or as `--agent` from a
-  configuration file.
+  configuration file, in which case only that agent's Railway tokens are
+  read (the others needn't be set) and nothing of the other agents is
+  logged.
 - **`token`** issues an agent token.
 - **`check`** validates the file, asks Railway for every token's scope,
   refuses a pin that doesn't match, and prints each agent's access.

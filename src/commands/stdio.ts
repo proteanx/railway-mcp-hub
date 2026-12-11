@@ -1,7 +1,7 @@
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { configFromEnvironment, LOCAL_AGENT } from '../config/env.ts';
 import { ConfigError } from '../config/errors.ts';
-import { type Environment, loadConfigFile } from '../config/load.ts';
+import { type Environment, narrowToAgent, readConfigFile, resolveConfig } from '../config/load.ts';
 import { startHub } from '../hub.ts';
 import type { Logger } from '../log.ts';
 import { buildServer } from '../server/mcp.ts';
@@ -21,17 +21,16 @@ export async function runStdio(options: StdioOptions): Promise<void> {
   if (options.config === undefined && options.agent !== undefined) {
     throw new ConfigError(['--agent needs --config']);
   }
-  const loaded =
-    options.config === undefined
-      ? configFromEnvironment(options.env)
-      : loadConfigFile(options.config, options.env);
   const agentName = options.agent ?? (options.config === undefined ? LOCAL_AGENT : undefined);
   if (agentName === undefined) {
     throw new ConfigError(['stdio with --config needs --agent, the agent to serve as']);
   }
-  if (!loaded.config.agents.has(agentName)) {
-    throw new ConfigError([`--agent: the configuration has no agent named "${agentName}"`]);
-  }
+  // Only the served agent's tokens are read: where one agent runs the hub
+  // over stdio, no other agent's tokens need to be, or should be.
+  const loaded =
+    options.config === undefined
+      ? configFromEnvironment(options.env)
+      : resolveConfig(narrowToAgent(readConfigFile(options.config), agentName), options.env);
   for (const warning of loaded.warnings) {
     options.log.log('warn', 'config', { message: warning });
   }

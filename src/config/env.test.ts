@@ -11,7 +11,7 @@ describe('parseAccessVariable', () => {
   });
 
   it('refuses anything else', () => {
-    for (const value of ['admin', 'deploy,root', 'READ-ONLY', ',']) {
+    for (const value of ['admin', 'deploy,root', 'READ-ONLY', ',', 'constructor', '__proto__']) {
       expect(() => parseAccessVariable(value), value).toThrow(ConfigError);
     }
   });
