@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, isIP } from 'node:net';
 import { type NodeIncomingMessageLike, toNodeHandler } from '@modelcontextprotocol/node';
 import { type AuthInfo, createMcpHandler } from '@modelcontextprotocol/server';
 import { parseBearerToken } from '../auth/tokens.ts';
@@ -25,8 +25,31 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const REALM = 'railway-mcp-hub';
 const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'];
 
+/**
+ * Whether an address is this machine's loopback: `localhost`, 127.0.0.0/8,
+ * `::1`, or 127.0.0.0/8 mapped into IPv6, in any notation. A name such as
+ * `127.example.com` is not.
+ */
 export function isLoopback(host: string): boolean {
-  return host === 'localhost' || host === '::1' || host === '[::1]' || /^127\./.test(host);
+  const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+  if (bare.toLowerCase() === 'localhost') {
+    return true;
+  }
+  const version = isIP(bare);
+  if (version === 4) {
+    return bare.startsWith('127.');
+  }
+  if (version === 6) {
+    // The URL parser writes an IPv6 address in its one compressed form.
+    const normal = new URL(`http://[${bare}]/`).hostname;
+    return normal === '[::1]' || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(normal);
+  }
+  return false;
+}
+
+/** An address as a Host header names it: IPv6 in brackets. */
+function asHostHeader(host: string): string {
+  return isIP(host) === 6 ? `[${host}]` : host.toLowerCase();
 }
 
 /** The hostname of a Host header, lower-cased, without the port. */
@@ -116,12 +139,13 @@ export async function serveHttp(hub: Hub, options: HttpOptions): Promise<HttpSer
   const mcp = toNodeHandler(handler, { maxRequestBodySize: MAX_BODY_BYTES, onerror });
 
   const allowedOrigins = new Set(options.allowedOrigins);
-  const configuredHosts = options.allowedHosts.map((host) => host.toLowerCase());
+  // Compared as Host headers are: lower-case, without a port.
+  const configuredHosts = options.allowedHosts.map(hostnameOf);
   // On a loopback bind the Host header must name this machine, which stops a
   // web page from reaching the hub through a rebound DNS name. Elsewhere it
   // is checked only if the operator lists the names.
   const allowedHosts = isLoopback(options.host)
-    ? new Set([...LOOPBACK_NAMES, ...configuredHosts])
+    ? new Set([...LOOPBACK_NAMES, asHostHeader(options.host), ...configuredHosts])
     : configuredHosts.length > 0
       ? new Set(configuredHosts)
       : undefined;

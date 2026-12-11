@@ -46,7 +46,7 @@ every token is accepted by Railway.
 | `host` | `127.0.0.1` | Address to bind. Any address other than loopback carries agent tokens over the network: put TLS in front |
 | `port` | `8080` | Port to bind; `0` picks a free one |
 | `allowedOrigins` | `[]` | Browser origins (`https://example.com`) allowed to call. A request with any other `Origin` header is refused with 403; MCP clients send none |
-| `allowedHosts` | `[]` | Host names allowed in the `Host` header. On a loopback bind, `localhost`, `127.0.0.1` and `[::1]` are always allowed and nothing else unless listed, which stops DNS rebinding. On any other bind, the header is checked only if this lists names |
+| `allowedHosts` | `[]` | Host names allowed in the `Host` header, whatever its port. On a loopback bind, `localhost`, `127.0.0.1`, `[::1]` and the bound address are always allowed and nothing else unless listed, which stops DNS rebinding. On any other bind, the header is checked only if this lists names |
 
 `--host` and `--port` on the command line override the file.
 

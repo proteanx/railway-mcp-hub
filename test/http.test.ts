@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateAgentToken } from '../src/auth/tokens.ts';
 import { startHub } from '../src/hub.ts';
 import { jsonLogger } from '../src/log.ts';
-import { type HttpServer, hostnameOf, serveHttp } from '../src/server/http.ts';
+import { type HttpServer, hostnameOf, isLoopback, serveHttp } from '../src/server/http.ts';
 import { AGENT_TOKENS, ENV, loadTestConfig } from './config.ts';
 import { FakeRailway, twoProjects } from './fake-railway.ts';
 import { callText, ERAS, type Era, newClient } from './mcp.ts';
@@ -331,5 +331,74 @@ describe('HTTP: calls in flight per agent', () => {
     expect((await callText(blog, 'list_services')).isError).toBe(false);
     await Promise.all([blog.close(), shop.close()]);
     await busy.close();
+  });
+});
+
+describe('isLoopback', () => {
+  it('knows loopback addresses in every notation, and nothing else', () => {
+    for (const host of [
+      'localhost',
+      'LOCALHOST',
+      '127.0.0.1',
+      '127.1.2.3',
+      '::1',
+      '[::1]',
+      '0:0:0:0:0:0:0:1',
+      '::ffff:127.0.0.1',
+      '[::ffff:7f00:1]',
+    ]) {
+      expect(isLoopback(host), host).toBe(true);
+    }
+    for (const host of [
+      '127.evil.example',
+      '0.0.0.0',
+      '::',
+      '10.0.0.1',
+      '::ffff:10.0.0.1',
+      'example.com',
+      '',
+    ]) {
+      expect(isLoopback(host), host).toBe(false);
+    }
+  });
+});
+
+describe('HTTP: Host names on an open bind', () => {
+  it('checks the Host only against the names configured, ports aside', async () => {
+    const fake = new FakeRailway(twoProjects());
+    const hub = await startHub(loadTestConfig(), { log: jsonLogger(() => {}), fetch: fake.fetch });
+    const open = await serveHttp(hub, {
+      host: '0.0.0.0',
+      port: 0,
+      allowedOrigins: [],
+      allowedHosts: ['Hub.Example.com:443'],
+    });
+    const port = new URL(open.url).port;
+    const status = (host: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = request(
+          {
+            host: '127.0.0.1',
+            port,
+            path: '/mcp',
+            method: 'POST',
+            headers: {
+              host,
+              authorization: `Bearer ${AGENT_TOKENS.shop}`,
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream',
+            },
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          },
+        );
+        req.on('error', reject);
+        req.end(PING);
+      });
+    expect(await status('hub.example.com:8443')).not.toBe(403);
+    expect(await status('other.example.com')).toBe(403);
+    await open.close();
   });
 });
