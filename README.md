@@ -70,8 +70,14 @@ use the shared server below.
 ## Quick start: many agents (HTTP)
 
 1. **Make a project token** in Railway for each project and environment the
-   agents will use, and put each in an environment variable on the machine
-   that runs the hub.
+   agents will use, and put each in a `.env` file beside the configuration
+   file (`chmod 600 .env`), or in the hub's environment:
+
+   ```sh
+   RAILWAY_TOKEN_SHOP_STAGING=...
+   RAILWAY_TOKEN_SHOP_PRODUCTION=...
+   RAILWAY_TOKEN_BLOG_PRODUCTION=...
+   ```
 2. **Issue a token for each agent:**
 
    ```sh

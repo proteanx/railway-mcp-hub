@@ -4,7 +4,9 @@ import { runCheck } from './commands/check.ts';
 import { runServe } from './commands/serve.ts';
 import { runStdio } from './commands/stdio.ts';
 import { runToken } from './commands/token.ts';
+import { defaultEnvFile, type EnvFile, readEnvFile } from './config/env-file.ts';
 import { ConfigError } from './config/errors.ts';
+import type { Environment } from './config/load.ts';
 import { jsonLogger } from './log.ts';
 import { PACKAGE_NAME, VERSION } from './version.ts';
 
@@ -18,6 +20,7 @@ interface Values {
   readonly agent: string | undefined;
   readonly host: string | undefined;
   readonly port: string | undefined;
+  readonly env: Environment;
 }
 
 const COMMANDS: Readonly<Record<string, Command>> = {
@@ -28,7 +31,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
         config: values.config,
         host: values.host,
         port: values.port,
-        env: process.env,
+        env: values.env,
         log: jsonLogger(),
       }),
   },
@@ -39,7 +42,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
       runStdio({
         config: values.config,
         agent: values.agent,
-        env: process.env,
+        env: values.env,
         log: jsonLogger(),
       }),
   },
@@ -53,7 +56,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     run: (values) =>
       runCheck({
         config: values.config,
-        env: process.env,
+        env: values.env,
         write: (text) => process.stdout.write(text),
       }),
   },
@@ -72,12 +75,14 @@ function usage(): string {
     ),
     '',
     'Options:',
-    '  --config <file>  the configuration file (default: $RAILWAY_MCP_HUB_CONFIG)',
-    '  --agent <name>   stdio: the configured agent to serve as',
-    '  --host <host>    serve: the address to bind (default: server.host, or 127.0.0.1)',
-    '  --port <port>    serve: the port (default: server.port, or 8080)',
-    '  -h, --help       show this help',
-    '  -v, --version    show the version',
+    '  --config <file>    the configuration file (default: $RAILWAY_MCP_HUB_CONFIG)',
+    "  --dotenv <file>    a dotenv file of variables to read, beneath the environment's",
+    '                     (default: the .env beside the configuration file, if any)',
+    '  --agent <name>     stdio: the configured agent to serve as',
+    '  --host <host>      serve: the address to bind (default: server.host, or 127.0.0.1)',
+    '  --port <port>      serve: the port (default: server.port, or 8080)',
+    '  -h, --help         show this help',
+    '  -v, --version      show the version',
     '',
   ].join('\n');
 }
@@ -106,12 +111,23 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 2;
   }
   try {
-    await command.run({
-      config: values.config ?? nonEmpty(process.env.RAILWAY_MCP_HUB_CONFIG),
-      agent: values.agent,
-      host: values.host,
-      port: values.port,
-    });
+    let env: Environment = process.env;
+    let config = values.config;
+    if (name !== 'token') {
+      const file = readEnvFiles(values.dotenv, values.config);
+      env = file?.env ?? env;
+      config ??= nonEmpty(env.RAILWAY_MCP_HUB_CONFIG);
+      if (file !== undefined) {
+        const log = jsonLogger();
+        log.log('info', 'env_file', {
+          message: `read ${file.added} variable(s) from ${file.path}`,
+        });
+        for (const warning of file.warnings) {
+          log.log('warn', 'env_file', { message: warning });
+        }
+      }
+    }
+    await command.run({ config, agent: values.agent, host: values.host, port: values.port, env });
     return 0;
   } catch (error) {
     if (error instanceof ConfigError) {
@@ -133,10 +149,30 @@ function parse(argv: readonly string[]) {
       agent: { type: 'string' },
       host: { type: 'string' },
       port: { type: 'string' },
+      dotenv: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
   });
+}
+
+/**
+ * The explicit --dotenv, which must exist; otherwise the .env beside the
+ * configuration file (named by --config or the process environment), if
+ * there is one. Without either, nothing is read: stdio from the environment
+ * alone runs wherever its client starts it, and never picks up a stray .env.
+ */
+function readEnvFiles(
+  explicit: string | undefined,
+  config: string | undefined,
+): EnvFile | undefined {
+  if (explicit !== undefined) {
+    return readEnvFile(explicit, process.env, { required: true });
+  }
+  const path = config ?? nonEmpty(process.env.RAILWAY_MCP_HUB_CONFIG);
+  return path === undefined
+    ? undefined
+    : readEnvFile(defaultEnvFile(path), process.env, { required: false });
 }
 
 function nonEmpty(value: string | undefined): string | undefined {

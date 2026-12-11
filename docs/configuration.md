@@ -107,13 +107,23 @@ issue a new token, replace the hash, restart, and update the agent.
 | `RAILWAY_MCP_HUB_ACCESS` | `stdio` without `--config` | `read-only` (default), `full`, or a comma-separated list of capabilities |
 | `RAILWAY_MCP_HUB_API_URL` | `stdio` without `--config` | As `railway.apiUrl` |
 
+Any of them can also be set in a dotenv file (`NAME=value`, one per line;
+`#` comments, quotes and `export` are accepted). The hub reads the `.env`
+beside the configuration file when there is one, or the file `--dotenv`
+names, which must exist. A variable already set in the environment keeps
+its value, so a service manager or container can override the file. The
+hub logs how many variables it read from which file, never their names or
+values, and warns when other users of the machine can read the file. `stdio`
+without `--config` reads a file only when `--dotenv` names one, since its
+client may start it in any directory.
+
 ## Commands
 
 ```
-railway-mcp-hub serve --config <file> [--host <host>] [--port <port>]
-railway-mcp-hub stdio [--config <file> --agent <name>]
+railway-mcp-hub serve --config <file> [--host <host>] [--port <port>] [--dotenv <file>]
+railway-mcp-hub stdio [--config <file> --agent <name>] [--dotenv <file>]
 railway-mcp-hub token
-railway-mcp-hub check --config <file>
+railway-mcp-hub check --config <file> [--dotenv <file>]
 ```
 
 - **`serve`** serves every agent at `http://<host>:<port>/mcp`, over
@@ -144,6 +154,7 @@ hold no token, no variable value and no tool argument.
 | `token_scope` | At start, for each token: the project and environment it reaches |
 | `agent` | At start, for each agent: its grants and access |
 | `config` | A configuration warning, such as an unpinned token |
+| `env_file` | At start, the dotenv file read and how many variables it set; a warning if other users can read it |
 | `listening` | The server is ready; `message` is its URL |
 | `plain_http` | `serve` is bound to a non-loopback address |
 | `mcp_request` | Each authenticated MCP request: `agent`, the JSON-RPC method in `message`, the tool in `tool`, and the HTTP `status`; calls refused before any tool runs (an unknown tool, invalid arguments) included |

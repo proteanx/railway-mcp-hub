@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -55,6 +55,48 @@ describe('the CLI', () => {
     expect((await cli(['serve', '--config', configFile, '--port', 'x'], ENV)).stderr).toContain(
       '--port: "x" is not a port number',
     );
+  });
+
+  it('reads the tokens from the .env beside the configuration file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rmh-cli-'));
+    const file = join(dir, 'hub.json');
+    writeFileSync(file, readFileSync(configFile));
+    writeFileSync(
+      join(dir, '.env'),
+      Object.entries(ENV)
+        .map(([name, value]) => `${name}=${value}\n`)
+        .join(''),
+      { mode: 0o600 },
+    );
+    const result = await cli(['check', '--config', file]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(/^Configuration OK: 3 Railway token\(s\) in use/);
+    expect(result.stderr).toContain(`read 3 variable(s) from ${join(dir, '.env')}`);
+    for (const value of Object.values(ENV)) {
+      expect(result.stdout + result.stderr).not.toContain(value);
+    }
+    // The environment wins over the file: a wrong token there is refused.
+    const overridden = await cli(['check', '--config', file], {
+      RT_SHOP_PROD: ENV.RT_SHOP_STAGING,
+    });
+    expect(overridden.code).toBe(1);
+    expect(overridden.stderr).toContain('refusing to serve it');
+  });
+
+  it('reads a --dotenv file, which must exist', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rmh-cli-'));
+    const envFile = join(dir, 'tokens.env');
+    writeFileSync(
+      envFile,
+      Object.entries(ENV)
+        .map(([name, value]) => `${name}=${value}\n`)
+        .join(''),
+      { mode: 0o600 },
+    );
+    expect((await cli(['check', '--config', configFile, '--dotenv', envFile])).code).toBe(0);
+    const missing = await cli(['check', '--config', configFile, '--dotenv', join(dir, 'nope')]);
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain('no such file');
   });
 
   it('serves agents over HTTP until it is told to stop', async () => {
