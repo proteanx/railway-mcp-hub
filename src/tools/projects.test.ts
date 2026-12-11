@@ -6,7 +6,7 @@ describe('whoami', () => {
   it('reports the agent and each grant with its access', async () => {
     const harness = await toolHarness();
     const result = await harness.call(whoami, 'shop-agent');
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       isError: false,
       text: [
         'Logged in as shop-agent (a railway-mcp-hub agent; the hub holds the Railway credentials)',
@@ -43,7 +43,7 @@ describe('list_projects', () => {
 describe('list_services', () => {
   it("lists the project's services in the official format", async () => {
     const harness = await toolHarness();
-    expect(await harness.call(listServices, 'shop-agent')).toEqual({
+    expect(await harness.call(listServices, 'shop-agent')).toMatchObject({
       isError: false,
       text: '## Services in project: shop\n\n- api (id: svc-shop-api)\n- worker (id: svc-shop-worker)\n',
     });

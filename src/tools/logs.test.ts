@@ -13,7 +13,7 @@ describe('get_logs: deploy logs', () => {
   it("returns the latest deployment's logs, scrubbed, in the official format", async () => {
     const harness = await toolHarness();
     const result = await harness.call(getLogs, 'shop-agent', PRODUCTION);
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       isError: false,
       text: [
         '[2026-12-09T10:00:01Z] starting api on port 8080',
@@ -21,6 +21,11 @@ describe('get_logs: deploy logs', () => {
         '[2026-12-09T10:00:03Z] payment failed: key [REDACTED:STRIPE_SECRET_KEY] rejected',
         '[2026-12-09T10:00:04Z] request timeout after 30s',
       ].join('\n'),
+    });
+    expect(result.target).toEqual({
+      projectId: 'proj-shop',
+      environmentId: 'env-shop-prod',
+      serviceId: 'svc-shop-api',
     });
     expect(lastCall(harness, 'DeploymentLogs')?.variables).toEqual({
       deploymentId: 'dep-shop-api-2',
@@ -77,7 +82,7 @@ describe('get_logs: deploy logs', () => {
     const elsewhere = await harness.call(getLogs, 'blog-agent', {
       deployment_id: 'dep-shop-api-2',
     });
-    expect(elsewhere).toEqual({
+    expect(elsewhere).toMatchObject({
       isError: true,
       text: 'Deployment "dep-shop-api-2" is not in environment production of project blog.',
     });
@@ -121,7 +126,7 @@ describe('get_logs: search without the variables capability', () => {
     const harness = await toolHarness();
     for (const search of ['sk_live_shop', 'hunter2', '"sk_live_shop_0123456789abcdef"']) {
       const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, search });
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         isError: false,
         text: 'No Deploy logs found for deployment dep-shop-api-2',
       });
@@ -239,7 +244,7 @@ describe('get_logs: build logs', () => {
       service_id: 'worker',
       log_type: 'build',
     });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       isError: true,
       text: 'Deployment "dep-shop-worker-1" has no build logs.',
     });

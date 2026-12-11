@@ -31,9 +31,17 @@ export interface ToolAnnotations {
   readonly openWorldHint?: boolean;
 }
 
+/** What a call acted on, for the audit log: IDs only, never arguments. */
+export interface ToolTarget {
+  readonly projectId?: string;
+  readonly environmentId?: string;
+  readonly serviceId?: string;
+}
+
 export interface ToolResult {
   readonly text: string;
   readonly isError: boolean;
+  readonly target: ToolTarget;
 }
 
 /**
@@ -81,20 +89,26 @@ export function defineTool<TSchema extends z.ZodObject>(spec: ToolSpec<TSchema>)
     inputSchema: spec.inputSchema,
     annotations: spec.annotations,
     async call(args, context) {
+      const target: { projectId?: string; environmentId?: string; serviceId?: string } = {};
       const parsed = spec.inputSchema.safeParse(args ?? {});
       if (!parsed.success) {
-        return { isError: true, text: describeInvalidArguments(parsed.error) };
+        return { isError: true, text: describeInvalidArguments(parsed.error), target };
       }
       try {
-        return { isError: false, text: await spec.run(parsed.data, scopeFor(spec, context)) };
+        const text = await spec.run(parsed.data, scopeFor(spec, context, target));
+        return { isError: false, text, target };
       } catch (error) {
-        return { isError: true, text: describeFailure(error) };
+        return { isError: true, text: describeFailure(error), target };
       }
     },
   };
 }
 
-function scopeFor(spec: ToolSpec<z.ZodObject>, context: ToolContext): ToolScope {
+function scopeFor(
+  spec: ToolSpec<z.ZodObject>,
+  context: ToolContext,
+  target: { projectId?: string; environmentId?: string; serviceId?: string },
+): ToolScope {
   return {
     context,
     grant(projectArg, environmentArg) {
@@ -102,6 +116,8 @@ function scopeFor(spec: ToolSpec<z.ZodObject>, context: ToolContext): ToolScope 
         resolveGrant(context.principal, projectArg, environmentArg),
         context.railway,
       );
+      target.projectId = api.grant.scope.projectId;
+      target.environmentId = api.grant.scope.environmentId;
       if (spec.capability !== null) {
         requireCapability(api, spec.capability, spec.name);
       }
@@ -112,14 +128,17 @@ function scopeFor(spec: ToolSpec<z.ZodObject>, context: ToolContext): ToolScope 
         throw new Error(`${spec.name} needs a capability and may not read project-wide`);
       }
       const group = resolveProject(context.principal, projectArg);
+      target.projectId = group.projectId;
       const [first] = group.grants;
       if (first === undefined) {
         throw new Error('a project group has no grant');
       }
       return new GrantApi(first, context.railway);
     },
-    service(api, serviceArg) {
-      return context.services.resolve(api, serviceArg, context.signal);
+    async service(api, serviceArg) {
+      const service = await context.services.resolve(api, serviceArg, context.signal);
+      target.serviceId = service.id;
+      return service;
     },
   };
 }

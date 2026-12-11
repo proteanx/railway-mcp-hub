@@ -9,7 +9,7 @@ describe('get_service_config', () => {
       environment_id: 'production',
       service_id: 'api',
     });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       isError: false,
       text: [
         '## Service Config (id: svc-shop-api)',

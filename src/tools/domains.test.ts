@@ -60,7 +60,10 @@ describe('domain_status', () => {
     );
     expect(
       await harness.call(domainStatus, 'shop-agent', { ...API, domain: 'nope.example' }),
-    ).toEqual({ isError: true, text: "Domain 'nope.example' not found on the selected service." });
+    ).toMatchObject({
+      isError: true,
+      text: "Domain 'nope.example' not found on the selected service.",
+    });
   });
 });
 

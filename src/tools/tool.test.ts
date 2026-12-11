@@ -46,13 +46,18 @@ describe('defineTool', () => {
     const refused = await harness.call(needsVariables, 'shop-agent', {
       environment_id: 'production',
     });
-    expect(refused).toEqual({
+    expect(refused).toMatchObject({
       isError: true,
       text: 'needs_variables needs the "variables" capability, which you don\'t have in environment production of project shop.',
     });
     expect(harness.fake.calls).toHaveLength(0);
+    expect(refused.target).toEqual({ projectId: 'proj-shop', environmentId: 'env-shop-prod' });
     const allowed = await harness.call(needsVariables, 'shop-agent', { environment_id: 'staging' });
-    expect(allowed).toEqual({ isError: false, text: 'ok in environment staging of project shop' });
+    expect(allowed.target).toEqual({ projectId: 'proj-shop', environmentId: 'env-shop-staging' });
+    expect(allowed).toMatchObject({
+      isError: false,
+      text: 'ok in environment staging of project shop',
+    });
     expect(harness.fake.tokensUsed()).toEqual(['token-shop-staging']);
   });
 
@@ -70,7 +75,10 @@ describe('defineTool', () => {
       },
     });
     const result = await harness.call(sneaky, 'shop-agent');
-    expect(result).toEqual({ isError: true, text: 'The hub failed to complete the request.' });
+    expect(result).toMatchObject({
+      isError: true,
+      text: 'The hub failed to complete the request.',
+    });
   });
 });
 

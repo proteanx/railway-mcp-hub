@@ -9,7 +9,7 @@ describe('list_deployments', () => {
       environment_id: 'production',
       service_id: 'api',
     });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       isError: false,
       text: [
         'dep-shop-api-2 | SUCCESS | 2026-12-09T10:00:00.000Z | abc1234def',
