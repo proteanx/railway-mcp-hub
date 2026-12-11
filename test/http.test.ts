@@ -159,6 +159,10 @@ describe.each(ERAS)('HTTP, %s protocol', (era) => {
     await blog.close();
   });
 
+  it('advertises no changing tool list', () => {
+    expect(shop.getServerCapabilities()?.tools?.listChanged).toBe(false);
+  });
+
   it('shows each agent only its own projects', async () => {
     expect((await callText(shop, 'list_projects')).text).toContain('- shop (id: proj-shop)');
     const blogProjects = (await callText(blog, 'list_projects')).text;
@@ -186,7 +190,8 @@ describe.each(ERAS)('HTTP, %s protocol', (era) => {
   });
 
   it('keeps every agent in its own project under concurrent load', async () => {
-    const calls = Array.from({ length: 24 }, (_, index) =>
+    // Eight per agent: the most one agent may have in flight.
+    const calls = Array.from({ length: 16 }, (_, index) =>
       index % 2 === 0
         ? callText(shop, 'list_services').then((result) => ({ agent: 'shop', result }))
         : callText(blog, 'list_services').then((result) => ({ agent: 'blog', result })),
@@ -211,7 +216,51 @@ describe.each(ERAS)('HTTP, %s protocol', (era) => {
   });
 });
 
+describe('HTTP: what the door refuses itself', () => {
+  it('refuses a listen stream, since the hub sends no notifications', async () => {
+    const response = await post(
+      { authorization: `Bearer ${AGENT_TOKENS.shop}` },
+      JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'subscriptions/listen', params: {} }),
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      jsonrpc: '2.0',
+      id: 7,
+      error: { code: -32601, message: 'Method not found: this server sends no notifications' },
+    });
+  });
+
+  it('answers a body that is not JSON with a parse error', async () => {
+    const response = await post({ authorization: `Bearer ${AGENT_TOKENS.shop}` }, '{"jsonrpc":');
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: { code: number } }).error.code).toBe(-32700);
+  });
+});
+
 describe('HTTP: the audit log', () => {
+  it('records calls the SDK refuses before any tool runs, and refused requests', async () => {
+    const blog = await connect('legacy', AGENT_TOKENS.blog);
+    const result = await callText(blog, 'set_variables', {
+      variables: { LEAK: 'value-in-args' },
+    }).catch((error: unknown) => ({ text: String(error), isError: true }));
+    expect(result.isError).toBe(true);
+    await blog.close();
+    await post({});
+    const entries = logLines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        event: 'mcp_request',
+        agent: 'blog-agent',
+        message: 'tools/call',
+        tool: 'set_variables',
+      }),
+    );
+    expect(entries).toContainEqual(
+      expect.objectContaining({ event: 'refused', detail: 'no token' }),
+    );
+    expect(logLines.join('\n')).not.toContain('value-in-args');
+  });
+
   it('records each call with its agent and target, and no token or argument', () => {
     const calls = logLines
       .map((line) => JSON.parse(line) as Record<string, unknown>)
@@ -240,5 +289,47 @@ describe('hostnameOf', () => {
     expect(hostnameOf('LocalHost:8080')).toBe('localhost');
     expect(hostnameOf('[::1]:8080')).toBe('[::1]');
     expect(hostnameOf('example.com')).toBe('example.com');
+  });
+});
+
+describe('HTTP: calls in flight per agent', () => {
+  it('refuses calls past the limit for one agent, without touching another', async () => {
+    const slow = new FakeRailway(twoProjects());
+    const delayed = (async (input: string | URL | Request, init?: RequestInit) => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return slow.fetch(input, init);
+    }) as typeof fetch;
+    const hub = await startHub(loadTestConfig(), { log: jsonLogger(() => {}), fetch: delayed });
+    const busy = await serveHttp(hub, {
+      host: '127.0.0.1',
+      port: 0,
+      allowedOrigins: [],
+      allowedHosts: [],
+    });
+    const open = async (token: string) => {
+      const client = newClient('modern');
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(busy.url), {
+          requestInit: { headers: { authorization: `Bearer ${token}` } },
+        }),
+      );
+      return client;
+    };
+    const [blog, shop] = await Promise.all([open(AGENT_TOKENS.blog), open(AGENT_TOKENS.shop)]);
+    const [blogResults, shopResults] = await Promise.all([
+      Promise.all(Array.from({ length: 12 }, () => callText(blog, 'list_services'))),
+      Promise.all(
+        Array.from({ length: 4 }, () => callText(shop, 'list_services', { project_id: 'shop' })),
+      ),
+    ]);
+    const refused = blogResults.filter((result) =>
+      result.text.startsWith('Too many calls in flight'),
+    );
+    expect(refused).toHaveLength(4);
+    expect(blogResults.filter((result) => !result.isError)).toHaveLength(8);
+    expect(shopResults.every((result) => !result.isError)).toBe(true);
+    expect((await callText(blog, 'list_services')).isError).toBe(false);
+    await Promise.all([blog.close(), shop.close()]);
+    await busy.close();
   });
 });

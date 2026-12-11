@@ -208,7 +208,8 @@ describe.each(ERAS)('success criteria, %s protocol', (era) => {
 
   it('4. agents sharing the process each stay in their own projects', async () => {
     const results = await Promise.all(
-      Array.from({ length: 30 }, (_, index) => {
+      // Eight per agent: the most one agent may have in flight.
+      Array.from({ length: 24 }, (_, index) => {
         const client = [shop, blog, deployer][index % 3] as Client;
         const args = index % 3 === 0 ? { project_id: 'shop' } : {};
         return callText(client, 'list_services', args).then((result) => ({ index, result }));

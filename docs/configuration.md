@@ -118,7 +118,10 @@ railway-mcp-hub check --config <file>
 
 - **`serve`** serves every agent at `http://<host>:<port>/mcp`, over
   Streamable HTTP. `GET /healthz` answers `ok` without a token, for health
-  checks. Every other path is 404. It stops cleanly on SIGTERM or SIGINT.
+  checks. Every other path is 404. It stops cleanly on SIGTERM or SIGINT. An
+  agent may have at most 8 tool calls running at once; more are refused with
+  a message saying so. `subscriptions/listen` is refused: an agent's tool
+  list never changes, so there is nothing to listen for.
 - **`stdio`** serves one agent over stdin and stdout: from the environment
   alone (`RAILWAY_TOKEN`, `RAILWAY_MCP_HUB_ACCESS`), or as `--agent` from a
   configuration file, in which case only that agent's Railway tokens are
@@ -143,5 +146,7 @@ hold no token, no variable value and no tool argument.
 | `config` | A configuration warning, such as an unpinned token |
 | `listening` | The server is ready; `message` is its URL |
 | `plain_http` | `serve` is bound to a non-loopback address |
-| `tool_call` | Each call: `agent`, `tool`, `ok`, `ms`, and the `projectId`, `environmentId` and `serviceId` it acted on |
+| `mcp_request` | Each authenticated MCP request: `agent`, the JSON-RPC method in `message`, the tool in `tool`, and the HTTP `status`; calls refused before any tool runs (an unknown tool, invalid arguments) included |
+| `tool_call` | Each call that reaches a tool: `agent`, `tool`, `ok`, `ms`, and the `projectId`, `environmentId` and `serviceId` it acted on |
+| `refused` | A request refused at the door, with the reason in `detail` (no token, invalid token, a foreign origin or host, a body too large) and the client's `address` |
 | `mcp`, `stdio` | A protocol or transport error |

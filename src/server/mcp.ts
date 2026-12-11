@@ -7,6 +7,11 @@ import { PACKAGE_NAME, VERSION } from '../version.ts';
 
 /** A generous ceiling on the elements in one call's arguments. */
 const MAX_TOOL_INPUT_ELEMENTS = 2000;
+/**
+ * Tool calls one agent may have running at once. More would let one agent
+ * hold the Railway budget and the hub's attention that every agent shares.
+ */
+export const MAX_CALLS_IN_FLIGHT = 8;
 
 /**
  * The tools an agent sees: every read tool, and each tool that needs a
@@ -41,7 +46,8 @@ export function buildServer(principal: Principal, hub: Hub): McpServer {
   const server = new McpServer(
     { name: PACKAGE_NAME, version: VERSION },
     {
-      capabilities: { tools: {} },
+      // The tool list never changes while a server lives, so nothing to listen for.
+      capabilities: { tools: { listChanged: false } },
       instructions: instructionsFor(principal),
       maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
     },
@@ -57,13 +63,42 @@ export function buildServer(principal: Principal, hub: Hub): McpServer {
       },
       async (args, ctx) => {
         const started = hub.now();
-        const result = await tool.call(args, {
-          principal,
-          railway: hub.railway,
-          services: hub.services,
-          signal: ctx.mcpReq.signal,
-          now: hub.now,
-        });
+        const running = hub.inflight.get(principal.name) ?? 0;
+        if (running >= MAX_CALLS_IN_FLIGHT) {
+          hub.log.log('warn', 'tool_call', {
+            agent: principal.name,
+            tool: tool.name,
+            ok: false,
+            detail: 'too many calls in flight',
+          });
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `Too many calls in flight for agent ${principal.name}: at most ${MAX_CALLS_IN_FLIGHT} run at once. Retry when one has finished.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+        hub.inflight.set(principal.name, running + 1);
+        let result: Awaited<ReturnType<Tool['call']>>;
+        try {
+          result = await tool.call(args, {
+            principal,
+            railway: hub.railway,
+            services: hub.services,
+            signal: ctx.mcpReq.signal,
+            now: hub.now,
+          });
+        } finally {
+          const left = (hub.inflight.get(principal.name) ?? 1) - 1;
+          if (left > 0) {
+            hub.inflight.set(principal.name, left);
+          } else {
+            hub.inflight.delete(principal.name);
+          }
+        }
         // The call, its target and its outcome; never its arguments, which
         // can hold a variable's value.
         hub.log.log(result.isError ? 'warn' : 'info', 'tool_call', {

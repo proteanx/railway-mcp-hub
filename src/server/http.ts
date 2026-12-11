@@ -39,6 +39,48 @@ export function hostnameOf(header: string): string {
   return value.split(':')[0] ?? value;
 }
 
+/** The JSON-RPC methods of a message or batch, and the tools it calls. */
+export function describeMessages(body: unknown): {
+  readonly methods: string[];
+  readonly tools: string[];
+  readonly id: unknown;
+} {
+  const messages = Array.isArray(body) ? body : [body];
+  const methods: string[] = [];
+  const tools: string[] = [];
+  for (const message of messages) {
+    if (typeof message !== 'object' || message === null) {
+      continue;
+    }
+    const { method, params } = message as { method?: unknown; params?: { name?: unknown } };
+    if (typeof method === 'string') {
+      methods.push(method.slice(0, 100));
+      if (method === 'tools/call') {
+        tools.push(typeof params?.name === 'string' ? params.name.slice(0, 100) : '?');
+      }
+    }
+  }
+  const id = Array.isArray(body) ? null : ((body as { id?: unknown } | null)?.id ?? null);
+  return { methods, tools, id };
+}
+
+/** Reads a body up to a limit; undefined when it is larger. */
+async function readBody(req: IncomingMessage, limit: number): Promise<string | undefined> {
+  if (Number(req.headers['content-length'] ?? 0) > limit) {
+    return undefined;
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > limit) {
+      return undefined;
+    }
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 function send(
   res: ServerResponse,
   status: number,
@@ -84,6 +126,13 @@ export async function serveHttp(hub: Hub, options: HttpOptions): Promise<HttpSer
       ? new Set(configuredHosts)
       : undefined;
 
+  const refused = (req: IncomingMessage, detail: string): void => {
+    hub.log.log('warn', 'refused', {
+      detail,
+      address: req.socket.remoteAddress ?? 'unknown',
+    });
+  };
+
   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const path = (req.url ?? '/').split('?')[0];
     if (path === '/healthz') {
@@ -101,11 +150,13 @@ export async function serveHttp(hub: Hub, options: HttpOptions): Promise<HttpSer
       return;
     }
     if (allowedHosts !== undefined && !allowedHosts.has(hostnameOf(req.headers.host ?? ''))) {
+      refused(req, 'host not allowed');
       send(res, 403, { error: 'host not allowed' });
       return;
     }
     const origin = req.headers.origin;
     if (origin !== undefined && !allowedOrigins.has(origin)) {
+      refused(req, 'origin not allowed');
       send(res, 403, { error: 'origin not allowed' });
       return;
     }
@@ -113,6 +164,7 @@ export async function serveHttp(hub: Hub, options: HttpOptions): Promise<HttpSer
     const token = parseBearerToken(presented);
     const principal = token === undefined ? undefined : hub.agents.identify(token);
     if (principal === undefined) {
+      refused(req, presented === undefined ? 'no token' : 'invalid token');
       const challenge =
         presented === undefined
           ? `Bearer realm="${REALM}"`
@@ -125,11 +177,69 @@ export async function serveHttp(hub: Hub, options: HttpOptions): Promise<HttpSer
       );
       return;
     }
+
+    // The body is read here, not by the SDK, so that every request is
+    // audited, including calls the SDK answers before any tool runs (an
+    // unknown tool, invalid arguments). The audit names methods and tools,
+    // never arguments.
+    let parsedBody: unknown;
+    let described: ReturnType<typeof describeMessages> = { methods: [], tools: [], id: null };
+    if (req.method === 'POST' && /^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
+      const text = await readBody(req, MAX_BODY_BYTES);
+      if (text === undefined) {
+        refused(req, 'body too large');
+        send(res, 413, { error: 'request body too large' });
+        return;
+      }
+      try {
+        parsedBody = JSON.parse(text);
+      } catch {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32700, message: 'Parse error' },
+          }),
+        );
+        return;
+      }
+      described = describeMessages(parsedBody);
+      // The hub sends no notifications, and a listen stream held open per
+      // request would let one agent use up the SDK's shared limit on them.
+      if (described.methods.includes('subscriptions/listen')) {
+        hub.log.log('warn', 'mcp_request', {
+          agent: principal.name,
+          message: 'subscriptions/listen',
+          status: 404,
+        });
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: described.id,
+            error: {
+              code: -32601,
+              message: 'Method not found: this server sends no notifications',
+            },
+          }),
+        );
+        return;
+      }
+    }
+    res.once('finish', () => {
+      hub.log.log(res.statusCode < 400 ? 'info' : 'warn', 'mcp_request', {
+        agent: principal.name,
+        message: described.methods.join(',') || (req.method ?? '?'),
+        ...(described.tools.length === 0 ? {} : { tool: described.tools.join(',') }),
+        status: res.statusCode,
+      });
+    });
     const auth: AuthInfo = { token: '', clientId: principal.name, scopes: [] };
     // The same object; only the declared types differ (Node's optional fields
     // admit undefined, which the SDK's types don't under this project's
     // exactOptionalPropertyTypes).
-    await mcp(Object.assign(req, { auth }) as unknown as NodeIncomingMessageLike, res);
+    await mcp(Object.assign(req, { auth }) as unknown as NodeIncomingMessageLike, res, parsedBody);
   };
 
   const server = createServer((req, res) => {

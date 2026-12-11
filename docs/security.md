@@ -25,6 +25,8 @@ does through the hub, which checks every call.
 | A web page drives the hub from a browser | Any request with a foreign `Origin` is refused; on a loopback bind the `Host` header must name the machine (no DNS rebinding); and every request needs a token |
 | A redirect carries a token away | The client to Railway refuses redirects, which would carry the project token header |
 | Logs leak secrets | Logs hold no token, no variable value and no tool argument |
+| A probe goes unnoticed | Every request is logged with its agent, method, tool and status, including calls refused before any tool runs, and every request refused at the door with its reason and address |
+| One agent starves the others | At most 8 tool calls in flight per agent; concurrent reads of one environment's services share one request; large logs are scrubbed in batches that let other requests through; listen streams are refused. There are no per-minute rate limits yet |
 | A prompt injected into logs steers an agent | Output is data. Elevated tools are marked destructive in MCP, so clients that honour the hint ask before running them. Keep production read-only where you can |
 
 ## Where it stops

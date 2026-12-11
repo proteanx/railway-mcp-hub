@@ -60,7 +60,7 @@ export const listServices = defineTool({
     const apis = scope.projectGrants(args.project_id);
     const services = new Map<string, { readonly id: string; readonly name: string }>();
     for (const api of apis) {
-      for (const service of await scope.context.services.list(api, true, scope.context.signal)) {
+      for (const service of await scope.context.services.list(api, true)) {
         services.set(service.id, service);
       }
     }

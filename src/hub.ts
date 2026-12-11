@@ -19,6 +19,8 @@ export interface Hub {
   readonly tools: readonly Tool[];
   readonly log: Logger;
   readonly now: () => number;
+  /** Tool calls running now, per agent. */
+  readonly inflight: Map<string, number>;
 }
 
 export interface StartOptions {
@@ -73,5 +75,6 @@ export async function startHub(config: HubConfig, options: StartOptions): Promis
     tools: options.tools ?? ALL_TOOLS,
     log: options.log,
     now: options.now ?? Date.now,
+    inflight: new Map(),
   };
 }

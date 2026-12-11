@@ -235,6 +235,8 @@ export interface ServiceDirectoryOptions {
 
 /** Most service lists change rarely; a name that isn't found forces a reread. */
 const DEFAULT_SERVICE_TTL_MS = 30_000;
+/** A miss rereads at most this often, so unknown names can't multiply calls. */
+const MIN_REREAD_MS = 2_000;
 const MAX_SERVICE_PAGES = 20;
 
 /** Lists and resolves the services of a grant's environment. */
@@ -242,31 +244,42 @@ export class ServiceDirectory {
   readonly #ttlMs: number;
   readonly #now: () => number;
   readonly #cache = new Map<string, { readonly at: number; readonly services: ServiceRef[] }>();
+  readonly #pending = new Map<string, Promise<ServiceRef[]>>();
 
   constructor(options: ServiceDirectoryOptions = {}) {
     this.#ttlMs = options.ttlMs ?? DEFAULT_SERVICE_TTL_MS;
     this.#now = options.now ?? Date.now;
   }
 
-  /** The environment's services, sorted by name. */
-  async list(api: GrantApi, fresh: boolean, signal?: AbortSignal): Promise<ServiceRef[]> {
+  /**
+   * The environment's services, sorted by name. Concurrent reads of one
+   * environment share a single request, which therefore runs without any one
+   * caller's cancellation.
+   */
+  async list(api: GrantApi, fresh: boolean): Promise<ServiceRef[]> {
     const key = api.grant.tokenName;
     const cached = this.#cache.get(key);
     if (!fresh && cached !== undefined && this.#now() - cached.at < this.#ttlMs) {
       return cached.services;
     }
+    const pending = this.#pending.get(key);
+    if (pending !== undefined) {
+      return pending;
+    }
+    const reading = this.#read(api).finally(() => this.#pending.delete(key));
+    this.#pending.set(key, reading);
+    return reading;
+  }
+
+  async #read(api: GrantApi): Promise<ServiceRef[]> {
     const services: ServiceRef[] = [];
     let after: string | null = null;
     for (let page = 0; page < MAX_SERVICE_PAGES; page++) {
-      const data: EnvironmentServicesData = await api.execute(
-        ENVIRONMENT_SERVICES,
-        {
-          environmentId: api.grant.scope.environmentId,
-          projectId: api.grant.scope.projectId,
-          after,
-        },
-        signal,
-      );
+      const data: EnvironmentServicesData = await api.execute(ENVIRONMENT_SERVICES, {
+        environmentId: api.grant.scope.environmentId,
+        projectId: api.grant.scope.projectId,
+        after,
+      });
       const { edges, pageInfo } = data.environment.serviceInstances;
       for (const edge of edges) {
         services.push({ id: edge.node.serviceId, name: edge.node.serviceName });
@@ -277,24 +290,25 @@ export class ServiceDirectory {
       after = pageInfo.endCursor;
     }
     services.sort((a, b) => a.name.localeCompare(b.name));
-    this.#cache.set(key, { at: this.#now(), services });
+    this.#cache.set(api.grant.tokenName, { at: this.#now(), services });
     return services;
+  }
+
+  #age(api: GrantApi): number {
+    const cached = this.#cache.get(api.grant.tokenName);
+    return cached === undefined ? Number.POSITIVE_INFINITY : this.#now() - cached.at;
   }
 
   /**
    * Resolves `service_id` (an ID or a name) within the grant's environment. Left
    * out, it is filled in only when the environment has exactly one service.
    */
-  async resolve(
-    api: GrantApi,
-    serviceArg: string | undefined,
-    signal?: AbortSignal,
-  ): Promise<ServiceRef> {
-    let services = await this.list(api, false, signal);
+  async resolve(api: GrantApi, serviceArg: string | undefined): Promise<ServiceRef> {
+    let services = await this.list(api, false);
     if (serviceArg !== undefined) {
       let found = match(services, serviceArg);
-      if (found.length === 0) {
-        services = await this.list(api, true, signal);
+      if (found.length === 0 && this.#age(api) >= MIN_REREAD_MS) {
+        services = await this.list(api, true);
         found = match(services, serviceArg);
       }
       if (found.length === 1 && found[0] !== undefined) {

@@ -11,6 +11,10 @@ export interface LogFields {
   readonly projectId?: string;
   readonly environmentId?: string;
   readonly serviceId?: string;
+  /** An HTTP status. */
+  readonly status?: number;
+  /** A client's address, for refused requests. */
+  readonly address?: string;
   readonly token?: never;
   readonly message?: string;
   readonly detail?: string;

@@ -232,18 +232,33 @@ describe('ServiceDirectory', () => {
     );
   });
 
-  it('reuses a list within its lifetime, and rereads it when a name is missing', async () => {
+  it('reuses a list within its lifetime, and rereads on a miss at most every two seconds', async () => {
     let now = 0;
-    const directory = new ServiceDirectory({ ttlMs: 1000, now: () => now });
+    const directory = new ServiceDirectory({ ttlMs: 10_000, now: () => now });
     const api = new GrantApi(resolveGrant(shop, 'shop', 'production'), fake.client());
     await directory.resolve(api, 'api');
     await directory.resolve(api, 'worker');
     expect(fake.calls).toHaveLength(1);
+    now = 500;
+    await asyncRequestError(directory.resolve(api, 'missing'));
+    expect(fake.calls).toHaveLength(1);
+    now = 2500;
     await asyncRequestError(directory.resolve(api, 'missing'));
     expect(fake.calls).toHaveLength(2);
-    now = 1001;
+    now = 12_501;
     await directory.resolve(api, 'api');
     expect(fake.calls).toHaveLength(3);
+  });
+
+  it('shares one read between concurrent lookups', async () => {
+    const directory = new ServiceDirectory();
+    const api = new GrantApi(resolveGrant(shop, 'shop', 'production'), fake.client());
+    await Promise.all([
+      directory.list(api, true),
+      directory.list(api, true),
+      directory.resolve(api, 'api'),
+    ]);
+    expect(fake.calls).toHaveLength(1);
   });
 });
 

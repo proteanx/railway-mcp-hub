@@ -132,7 +132,7 @@ function scopeFor(
       return group.grants.map((grant) => new GrantApi(grant, context.railway));
     },
     async service(api, serviceArg) {
-      const service = await context.services.resolve(api, serviceArg, context.signal);
+      const service = await context.services.resolve(api, serviceArg);
       target.serviceId = service.id;
       return service;
     },
