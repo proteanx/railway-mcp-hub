@@ -119,7 +119,23 @@ use the shared server below.
    node dist/cli.js serve --config hub.json   # http://127.0.0.1:8080/mcp
    ```
 
-5. **Point each agent at it** with its own token:
+   By default the hub listens on `127.0.0.1`, which only agents on the same
+   machine can reach. If they run elsewhere, such as in containers, VMs or
+   other machines, bind every interface with `--host 0.0.0.0`, or bind one
+   address. If port 8080 is taken by another service, as it often is, pick
+   another port with `--port`. You can also set both in the configuration's
+   `server` block ([docs/configuration.md](docs/configuration.md)):
+
+   ```sh
+   node dist/cli.js serve --config hub.json --host 0.0.0.0 --port 8787
+   ```
+
+   Off loopback, agent tokens cross the network: keep the hub on a network
+   you trust or put TLS in front, and list the names agents reach it by in
+   `server.allowedHosts`.
+
+5. **Point each agent at it** with its own token, using the address and port
+   the hub serves on:
 
    - Claude Code, `.mcp.json`:
 
