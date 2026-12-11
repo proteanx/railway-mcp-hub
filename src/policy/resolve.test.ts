@@ -3,7 +3,7 @@ import { loadTestConfig } from '../../test/config.ts';
 import { FakeRailway, twoProjects } from '../../test/fake-railway.ts';
 import { RailwayClient } from '../railway/client.ts';
 import { RailwayError } from '../railway/errors.ts';
-import { ENVIRONMENT_SERVICES } from '../railway/operations.ts';
+import { ENVIRONMENT_SERVICES, VARIABLES_FOR_SERVICE_DEPLOYMENT } from '../railway/operations.ts';
 import { buildPrincipals, discoverScopes, type Principal } from './principals.ts';
 import {
   GrantApi,
@@ -168,6 +168,30 @@ describe('GrantApi', () => {
     expect((revoked as RailwayError).message).toBe(
       "Railway no longer accepts the project token for environment production of project shop; the hub's operator needs to replace it.",
     );
+  });
+
+  it('refuses an operation that returns variable values without the capability', async () => {
+    const production = new GrantApi(resolveGrant(shop, 'shop', 'production'), fake.client());
+    const input = {
+      projectId: 'proj-shop',
+      environmentId: 'env-shop-prod',
+      serviceId: 'svc-shop-api',
+    };
+    const refused = await production
+      .execute(VARIABLES_FOR_SERVICE_DEPLOYMENT, input)
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(RequestError);
+    expect((refused as Error).message).toBe(
+      'This needs the "variables" capability, which you don\'t have in environment production of project shop.',
+    );
+    expect(fake.calls).toHaveLength(0);
+    const staging = new GrantApi(resolveGrant(shop, 'shop', 'staging'), fake.client());
+    await expect(
+      staging.execute(VARIABLES_FOR_SERVICE_DEPLOYMENT, {
+        ...input,
+        environmentId: 'env-shop-staging',
+      }),
+    ).resolves.toBeDefined();
   });
 
   it("sends only its grant's token", async () => {

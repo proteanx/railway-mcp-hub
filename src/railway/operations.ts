@@ -259,3 +259,29 @@ export const ENVIRONMENT_STATUS = query<
   }
 }`,
 });
+
+// --- Variables ---------------------------------------------------------------
+
+export interface VariablesForServiceDeploymentData {
+  /** Opaque map of name to rendered value; null for a sealed variable. */
+  readonly variablesForServiceDeployment: unknown;
+}
+
+export interface ServiceVariablesInput {
+  readonly projectId: string;
+  readonly environmentId: string;
+  readonly serviceId: string;
+}
+
+/** The variables a service's deployments receive, rendered. */
+export const VARIABLES_FOR_SERVICE_DEPLOYMENT = query<
+  VariablesForServiceDeploymentData,
+  ServiceVariablesInput
+>({
+  name: 'VariablesForServiceDeployment',
+  document: `query VariablesForServiceDeployment($projectId: String!, $environmentId: String!, $serviceId: String!) {
+  variablesForServiceDeployment(projectId: $projectId, environmentId: $environmentId, serviceId: $serviceId)
+}`,
+  opaqueFields: ['Query.variablesForServiceDeployment'],
+  returnsVariableValues: true,
+});

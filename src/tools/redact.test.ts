@@ -1,0 +1,182 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { toolHarness } from '../../test/tools.ts';
+import { GrantApi, RequestError, resolveGrant } from '../policy/resolve.ts';
+import { RailwayClient } from '../railway/client.ts';
+import { Redactor, redactorFor } from './redact.ts';
+
+describe('Redactor', () => {
+  const redactor = Redactor.fromVariables({
+    DATABASE_URL: 'postgresql://shop:hunter2-shop-db@db.internal:5432/shop',
+    STRIPE_SECRET_KEY: 'sk_test_ab12cd34ef56gh78',
+    SHORT: 'abc123',
+    PORT: '8080',
+    NODE_ENV: 'production',
+    RAILWAY_PUBLIC_DOMAIN: 'api-shop.up.railway.app',
+    RAILWAY_SERVICE_WORKER_URL: 'worker-shop.up.railway.app',
+    SEALED: null,
+  });
+
+  it('replaces each secret value with the name of its variable', () => {
+    expect(
+      redactor.redact('connecting to postgresql://shop:hunter2-shop-db@db.internal:5432/shop'),
+    ).toBe('connecting to [REDACTED:DATABASE_URL]');
+    expect(redactor.redact('key=sk_test_ab12cd34ef56gh78;')).toBe(
+      'key=[REDACTED:STRIPE_SECRET_KEY];',
+    );
+  });
+
+  it('leaves short values and known non-secret variables alone', () => {
+    expect(
+      redactor.redact(
+        'abc123 on port 8080 in production at api-shop.up.railway.app, worker-shop.up.railway.app',
+      ),
+    ).toBe(
+      'abc123 on port 8080 in production at api-shop.up.railway.app, worker-shop.up.railway.app',
+    );
+  });
+
+  it('finds a value JSON-escaped, URL-encoded, and line by line', () => {
+    const tricky = Redactor.fromVariables({
+      QUOTED: 'pa"ss\\word-123',
+      SPACED: 'p@ss w0rd! long',
+      PEM: '-----BEGIN CERT-----\nMIIBszCCAVmgAwIBAgIUQ0123456789abcdef\nZXhhbXBsZSBjZXJ0aWZpY2F0ZQ==\n-----END CERT-----',
+    });
+    expect(tricky.redact('{"password":"pa\\"ss\\\\word-123"}')).toBe(
+      '{"password":"[REDACTED:QUOTED]"}',
+    );
+    expect(tricky.redact('GET /login?p=p%40ss%20w0rd!%20long')).toBe(
+      'GET /login?p=[REDACTED:SPACED]',
+    );
+    expect(tricky.redact('MIIBszCCAVmgAwIBAgIUQ0123456789abcdef')).toBe('[REDACTED:PEM]');
+  });
+
+  it('replaces the longest value first', () => {
+    const nested = Redactor.fromVariables({ SHORTER: 'abcdefgh', LONGER: 'abcdefgh12345' });
+    expect(nested.redact('x abcdefgh12345 y abcdefgh')).toBe(
+      'x [REDACTED:LONGER] y [REDACTED:SHORTER]',
+    );
+  });
+
+  it('scrubs credential shapes no variable holds', () => {
+    const none = Redactor.fromVariables({});
+    expect(none.redact('redis://default:s3cr3tpw@cache:6379')).toBe(
+      'redis://default:[REDACTED]@cache:6379',
+    );
+    expect(none.redact('redis://:s3cr3tpw@cache')).toBe('redis://:[REDACTED]@cache');
+    expect(none.redact('GET /hook?token=abc123&page=2&api_key=zzz')).toBe(
+      'GET /hook?token=[REDACTED]&page=2&api_key=[REDACTED]',
+    );
+    expect(none.redact('Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc')).toBe(
+      'Authorization: Bearer [REDACTED]',
+    );
+    expect(none.redact('"authorization":"Basic dXNlcjpwYXNzd29yZA=="')).toBe(
+      '"authorization":"Basic [REDACTED]"',
+    );
+    expect(none.redact(`hub token rmh_${'a'.repeat(43)} leaked`)).toBe(
+      'hub token [REDACTED] leaked',
+    );
+    expect(none.redact(`sk_live_0123456789abcdefABCD and ghp_${'x'.repeat(36)}`)).toBe(
+      '[REDACTED] and [REDACTED]',
+    );
+    expect(none.redact('AKIAABCDEFGHIJKLMNOP')).toBe('[REDACTED]');
+    expect(
+      none.redact('-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY----- done'),
+    ).toBe('[REDACTED] done');
+  });
+
+  it('keeps the name of a value already scrubbed inside a URL or query', () => {
+    const password = Redactor.fromVariables({ PGPASSWORD: 'hunter2-shop-db' });
+    expect(
+      password.redact('postgresql://shop:hunter2-shop-db@db/shop?password=hunter2-shop-db'),
+    ).toBe('postgresql://shop:[REDACTED:PGPASSWORD]@db/shop?password=[REDACTED:PGPASSWORD]');
+  });
+
+  it('does nothing when it is none', () => {
+    expect(Redactor.none().redact('postgresql://u:p@h sk_live_0123456789abcdefABCD')).toBe(
+      'postgresql://u:p@h sk_live_0123456789abcdefABCD',
+    );
+  });
+});
+
+describe('redactorFor', () => {
+  it("reads the service's variables with the grant's own token, and scrubs them", async () => {
+    const harness = await toolHarness();
+    const api = new GrantApi(
+      resolveGrant(harness.context('shop-agent').principal, 'shop', 'production'),
+      harness.context('shop-agent').railway,
+    );
+    const redactor = await redactorFor(api, 'svc-shop-api', undefined);
+    expect(redactor.redact('key sk_live_shop_0123456789abcdef')).toBe(
+      'key [REDACTED:STRIPE_SECRET_KEY]',
+    );
+    expect(harness.fake.calls.map((call) => [call.operation, call.token])).toEqual([
+      ['VariablesForServiceDeployment', 'token-shop-production'],
+    ]);
+  });
+
+  it('does not read variables for a grant that may read them anyway', async () => {
+    const harness = await toolHarness();
+    const api = new GrantApi(
+      resolveGrant(harness.context('shop-agent').principal, 'shop', 'staging'),
+      harness.context('shop-agent').railway,
+    );
+    const redactor = await redactorFor(api, 'svc-shop-api', undefined);
+    expect(redactor.redact('postgresql://u:pass1234@h')).toBe('postgresql://u:pass1234@h');
+    expect(harness.fake.calls).toHaveLength(0);
+  });
+
+  it('withholds the output when the variables cannot be read', async () => {
+    const harness = await toolHarness();
+    const principal = harness.context('shop-agent').principal;
+    const failing = new RailwayClient({
+      apiUrl: 'https://railway.test/graphql',
+      retryDelayMs: 0,
+      fetch: (async () =>
+        new Response(JSON.stringify({ errors: [{ message: 'Not Authorized' }] }))) as typeof fetch,
+    });
+    const api = new GrantApi(resolveGrant(principal, 'shop', 'production'), failing);
+    const error = await redactorFor(api, 'svc-shop-api', undefined).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RequestError);
+    expect((error as Error).message).toMatch(
+      /^Couldn't read the service's variables to scrub them from this output, so it is withheld: Railway refused/,
+    );
+    const odd = new RailwayClient({
+      apiUrl: 'https://railway.test/graphql',
+      fetch: (async () =>
+        new Response(
+          JSON.stringify({ data: { variablesForServiceDeployment: { A: 1 } } }),
+        )) as typeof fetch,
+    });
+    const oddError = await redactorFor(
+      new GrantApi(resolveGrant(principal, 'shop', 'production'), odd),
+      'svc-shop-api',
+      undefined,
+    ).catch((e: unknown) => e);
+    expect((oddError as Error).message).toMatch(
+      /withheld: Railway answered in an unexpected shape$/,
+    );
+  });
+});
+
+describe('the privileged read of variable values', () => {
+  it('is called from the scrubber and nowhere else', () => {
+    const root = new URL('..', import.meta.url).pathname;
+    const callers: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(path);
+        } else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) {
+          if (readFileSync(path, 'utf8').includes('.readVariableValuesToScrub(')) {
+            callers.push(relative(root, path));
+          }
+        }
+      }
+    };
+    walk(root);
+    expect(callers).toEqual(['tools/redact.ts']);
+  });
+});

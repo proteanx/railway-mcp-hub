@@ -211,6 +211,12 @@ export class FakeRailway {
         },
       };
     });
+    this.on('VariablesForServiceDeployment', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      return {
+        variablesForServiceDeployment: { ...serviceIn(scope, variables.serviceId).variables },
+      };
+    });
     this.on('EnvironmentStatus', (variables, scope) => {
       requireEnvironment(variables, scope);
       return {

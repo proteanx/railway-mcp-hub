@@ -41,10 +41,42 @@ export class GrantApi {
     this.#railway = railway;
   }
 
-  async execute<TData, TVariables>(
+  /**
+   * Runs an operation for this grant. One that returns variable values runs
+   * only if the grant has the `variables` capability.
+   */
+  execute<TData, TVariables>(
     operation: Operation<TData, TVariables>,
     variables: TVariables,
     signal?: AbortSignal,
+  ): Promise<TData> {
+    if (operation.returnsVariableValues && !this.grant.capabilities.has('variables')) {
+      return Promise.reject(
+        new RequestError(
+          `This needs the "variables" capability, which you don't have in ${this.describe()}.`,
+        ),
+      );
+    }
+    return this.#run(operation, variables, signal);
+  }
+
+  /**
+   * Reads variable values whatever the grant's capabilities, so that the
+   * scrubber can remove them from output. The scrubber is its only caller:
+   * nothing it reads may ever be returned.
+   */
+  readVariableValuesToScrub<TData, TVariables>(
+    operation: Operation<TData, TVariables>,
+    variables: TVariables,
+    signal?: AbortSignal,
+  ): Promise<TData> {
+    return this.#run(operation, variables, signal);
+  }
+
+  async #run<TData, TVariables>(
+    operation: Operation<TData, TVariables>,
+    variables: TVariables,
+    signal: AbortSignal | undefined,
   ): Promise<TData> {
     try {
       return await this.#railway.execute(operation, variables, this.grant.token, signal);
