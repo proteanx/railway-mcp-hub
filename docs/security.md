@@ -37,6 +37,18 @@ does through the hub, which checks every call.
   when Railway doesn't return the deployment's own variables, and a sealed
   variable, which nobody can read back. Treat scrubbing as a strong filter,
   not a proof.
+- **Code an agent deploys.** An agent that can change the code a service
+  runs, by pushing to the repository Railway deploys from and redeploying,
+  or simply through Railway's own deploy on push, can read every variable
+  through that code: print it encoded, or send it elsewhere. `deploy`
+  without `variables` keeps secrets out of the hub's answers, not out of
+  reach of code the agent writes.
+- **Text an agent puts in the logs.** Scrubbing compares log text with
+  secret values, and an agent can get its own text into the logs (a request
+  to the service will do). Seeing its text come back scrubbed tells it the
+  text equals a variable's value, so it can test guesses this way: harmless
+  for long random secrets, not for weak or reused ones. Use strong values,
+  different in each environment.
 - **The hub's host holds every token.** Anyone who controls the machine or
   container running the hub controls every project token in it. Run it where
   agents can't: outside their sandbox, with its environment and
@@ -48,6 +60,9 @@ does through the hub, which checks every call.
   environment; there is no per-service grant.
 - **Logs show the IDs an agent acted on.** Treat them as operational
   records.
+- **Browsers.** The hub serves MCP clients, not web pages: it answers no
+  CORS preflight request, so a browser can't call it cross-origin, whatever
+  `allowedOrigins` lists.
 
 ## Running it
 

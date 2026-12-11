@@ -172,9 +172,11 @@ protect against.
 | `configure` | `generate_domain` |
 
 A grant's `access` is `read-only` (the default), `full` (all three), or a
-list such as `["deploy"]`: an agent that ships code without ever seeing a
-secret. An agent sees a tool only if one of its grants allows it, and each
-call is checked against the grant it resolves to.
+list such as `["deploy"]`, for an agent that ships without the hub ever
+showing it a secret (though code it deploys can still read them: see
+[docs/security.md](docs/security.md)). An agent sees a tool only if one of
+its grants allows it, and each call is checked against the grant it
+resolves to.
 
 ## Documentation
 
