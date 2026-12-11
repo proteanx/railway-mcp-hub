@@ -11,6 +11,12 @@ added (`minimumReleaseAge`).
 | Node | 24 | `.nvmrc`; `engines.node` `>=24 <25`; CI reads `.nvmrc` |
 | pnpm | 11.29.0 | `packageManager` in `package.json`, with its hash |
 
+## Runtime
+
+| Package | Why |
+| --- | --- |
+| `zod` | Validates the configuration file and every tool's arguments, with errors that name the path |
+
 ## Development
 
 | Package | Why |
