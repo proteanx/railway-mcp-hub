@@ -264,6 +264,8 @@ export const VARIABLES_FOR_SERVICE_DEPLOYMENT = query<
 export interface LogLine {
   readonly timestamp: string;
   readonly message: string;
+  /** The fields Railway parsed from a structured (JSON) log line. */
+  readonly attributes: readonly { readonly key: string; readonly value: string }[];
 }
 
 export interface DeploymentLogsData {
@@ -285,6 +287,10 @@ export const DEPLOYMENT_LOGS = query<DeploymentLogsData, DeploymentLogsVariables
   deploymentLogs(deploymentId: $deploymentId, limit: $limit, filter: $filter, startDate: $startDate, endDate: $endDate) {
     timestamp
     message
+    attributes {
+      key
+      value
+    }
   }
 }`,
 });
@@ -314,6 +320,10 @@ export const ENVIRONMENT_LOGS = query<
   environmentLogs(environmentId: $environmentId, filter: $filter, beforeLimit: $beforeLimit, beforeDate: $beforeDate, anchorDate: $anchorDate, afterDate: $afterDate, afterLimit: $afterLimit) {
     timestamp
     message
+    attributes {
+      key
+      value
+    }
   }
 }`,
 });

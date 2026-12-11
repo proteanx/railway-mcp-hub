@@ -20,7 +20,7 @@ refused.
 | `list_deployments` | `project_id`, `environment_id`, `service_id`, `limit` (1 to 100, default 20) | `<id> \| <status> \| <created at> \| <commit hash or ->` lines, newest first |
 | `environment_status` | `project_id`, `environment_id` | A table of service, latest status, active deployments, latest deploy time |
 | `get_service_config` | `project_id`, `environment_id`, `service_id` | Source, root directory, build command, builder, start command, replicas, sleep, health check path, and the number of the service's own variables |
-| `get_logs` | see below | `[<timestamp>] <message>` lines; HTTP logs as `[<timestamp>] <method> <path> <status> <ms>ms` |
+| `get_logs` | see below | `[<timestamp>] <message>` lines, a structured line's fields following its message as `key=value`; HTTP logs as `[<timestamp>] <method> <path> <status> <ms>ms` |
 | `list_domains` | `project_id`, `environment_id`, `service_id` | `- https://<domain> (type, id, target_port, sync_status)` lines, Railway domains first |
 | `domain_status` | `project_id`, `environment_id`, `service_id`, `domain` (name, URL or ID) | The domain's sync status and, for a custom domain, verification, certificate and the DNS records to set |
 
@@ -40,9 +40,28 @@ Build logs are read the way Railway's CLI reads them: from the
 deployment's build snapshot, starting five minutes before the deployment was
 created.
 
+**Structured logs.** When a service logs JSON, Railway keeps its message and
+parses the other fields, and each follows the line's message as
+`key=value`, in Railway's order:
+
+```
+[2026-12-09T10:00:05Z] request method=POST path=/api/checkout status=500 user={"id":42,"plan":"pro"}
+```
+
+A value with a space, quote, `=`, backslash or line break is shown as a
+JSON string, so that no field can split its pair or start what looks like
+another log line. An object or array is shown as JSON on one line, its
+large integers as written. A line without fields reads as it always has.
+
 **Without the `variables` capability,** the output is scrubbed of the
 service's variable values (current ones, and those of the deployment whose
-logs are shown) and of credential shapes, and `search` and `path`
+logs are shown) and of credential shapes. A structured field whose name
+says it holds a credential (`password`, `authorization`, `cookie`,
+`apiKey`, `x-api-key`, `accessToken`, `client_secret`, `signature`, `otp`,
+…) shows `[REDACTED]` instead of its value, inside JSON objects and arrays
+too; `true`, `false`, `null`, empty values and numbers (`tokenCount=1234`)
+are kept, except a number under a password or one-time-code name. JSON
+nested too deep to check is withheld whole. `search` and `path`
 are applied by the hub, to the scrubbed lines, over the newest 5,000 lines
 Railway returns: `search` then matches plain words and `"quoted phrases"`,
 all of which must appear. Railway's filter operators (`OR`, `-word`,
@@ -99,6 +118,8 @@ project tokens.
   unknown `level`, where Railway's server ignores or passes them. A `search`
   combined with other filters is parenthesised.
 - Times without a zone are UTC, where Railway's CLI reads them as local time.
+- `get_logs` shows a structured line's fields after its message, where
+  Railway's server shows the message alone.
 - `list_deployments` takes at most 100, and prints timestamps in ISO 8601.
 - `get_service_config` counts the service's own variables, without shared
   ones.

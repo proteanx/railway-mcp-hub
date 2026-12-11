@@ -61,7 +61,7 @@ with one, stop and ask the maintainers instead of working around it.
 | `src/auth/` | Agent tokens: issuing, hashing, recognising |
 | `src/policy/` | Capabilities, token scopes, and resolving a request to one grant |
 | `src/railway/` | The GraphQL client, and every operation the hub sends (`operations.ts`) |
-| `src/tools/` | The MCP tools, the scrubber, log filters and times |
+| `src/tools/` | The MCP tools, the scrubber, log filters, structured log fields and times |
 | `src/server/` | Serving the tools over stdio and Streamable HTTP |
 | `src/**/*.test.ts` | Unit tests, beside the code they test |
 | `test/` | End-to-end tests, the fake Railway API, shared helpers, the schema snapshot |

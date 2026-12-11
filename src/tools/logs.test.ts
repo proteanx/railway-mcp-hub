@@ -246,6 +246,112 @@ describe('get_logs: HTTP logs', () => {
   });
 });
 
+/** The world, with one structured line at the end of a deployment's logs. */
+function withStructuredLine(environment: 0 | 1, attributes: Record<string, string>) {
+  const world = twoProjects();
+  const deployment = world.projects[0]?.environments[environment]?.services[0]?.deployments[0];
+  if (deployment?.logs === undefined) {
+    throw new Error('fixture');
+  }
+  deployment.logs.push({
+    timestamp: '2026-12-09T10:00:05Z',
+    message: 'request',
+    severity: 'info',
+    attributes: Object.entries(attributes).map(([key, value]) => ({ key, value })),
+  });
+  return world;
+}
+
+const REQUEST_ATTRIBUTES = {
+  method: '"POST"',
+  path: '"/api/checkout"',
+  status: '500',
+  userId: '12345678901234567890',
+  headers: '{"authorization":"Bearer abcdefghijklmnopqrstuvwxyz","x-request-id":"r-1"}',
+  db: '"postgresql://shop:hunter2-shop-db@db.internal:5432/shop"',
+  error: '"declined\\n[2026-12-09T10:00:06Z] forged line"',
+  note: 'plain\n[2026-12-09T10:00:07Z] forged too',
+};
+
+describe('get_logs: structured logs', () => {
+  it('shows the fields after the message, scrubbed for a read-only grant', async () => {
+    const harness = await toolHarness(withStructuredLine(0, REQUEST_ATTRIBUTES));
+    const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, lines: 1 });
+    expect(result).toMatchObject({
+      isError: false,
+      text: [
+        '[2026-12-09T10:00:05Z] request method=POST path=/api/checkout status=500',
+        'userId=12345678901234567890',
+        'headers={"authorization":"[REDACTED]","x-request-id":"r-1"}',
+        'db=[REDACTED:DATABASE_URL]',
+        'error="declined\\n[2026-12-09T10:00:06Z] forged line"',
+        'note="plain\\n[2026-12-09T10:00:07Z] forged too"',
+      ].join(' '),
+    });
+    expect(result.text).not.toContain('\n[');
+    expect(result.text.split('\n')).toHaveLength(1);
+  });
+
+  it('shows the fields as they are to a grant with variables, still on one line', async () => {
+    const harness = await toolHarness(withStructuredLine(1, REQUEST_ATTRIBUTES));
+    const result = await harness.call(getLogs, 'shop-agent', {
+      environment_id: 'staging',
+      lines: 1,
+    });
+    expect(result.text).toBe(
+      [
+        '[2026-12-09T10:00:05Z] request method=POST path=/api/checkout status=500',
+        'userId=12345678901234567890',
+        'headers={"authorization":"Bearer abcdefghijklmnopqrstuvwxyz","x-request-id":"r-1"}',
+        'db=postgresql://shop:hunter2-shop-db@db.internal:5432/shop',
+        'error="declined\\n[2026-12-09T10:00:06Z] forged line"',
+        'note="plain\\n[2026-12-09T10:00:07Z] forged too"',
+      ].join(' '),
+    );
+    expect(result.text.split('\n')).toHaveLength(1);
+  });
+
+  it('searches the fields in the hub, but never what was withheld', async () => {
+    const harness = await toolHarness(withStructuredLine(0, REQUEST_ATTRIBUTES));
+    const found = await harness.call(getLogs, 'shop-agent', {
+      ...PRODUCTION,
+      search: 'status=500 x-request-id',
+    });
+    expect(found.text).toMatch(/^\[2026-12-09T10:00:05Z\] request method=POST/);
+    for (const guess of ['abcdefghijklmnopqrstuvwxyz', 'hunter2', 'DATABASE_URL']) {
+      const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, search: guess });
+      expect(result.text, guess).toEqual(
+        guess === 'DATABASE_URL'
+          ? expect.stringContaining('[REDACTED:DATABASE_URL]')
+          : 'No Deploy logs found for deployment dep-shop-api-2',
+      );
+    }
+  });
+
+  it('shows the fields of build log lines too', async () => {
+    const world = twoProjects();
+    const deployment = world.projects[0]?.environments[0]?.services[0]?.deployments[0];
+    if (deployment?.buildLogs === undefined) {
+      throw new Error('fixture');
+    }
+    deployment.buildLogs.push({
+      timestamp: '2026-12-09T09:59:30Z',
+      message: 'step done',
+      attributes: [
+        { key: 'step', value: '"install"' },
+        { key: 'npm_token', value: '"npm_abcdefghijklmnop"' },
+      ],
+    });
+    const harness = await toolHarness(world);
+    const result = await harness.call(getLogs, 'shop-agent', {
+      ...PRODUCTION,
+      log_type: 'build',
+      lines: 1,
+    });
+    expect(result.text).toBe('[2026-12-09T09:59:30Z] step done step=install npm_token=[REDACTED]');
+  });
+});
+
 describe('get_logs: build logs', () => {
   it("reads the deployment's build from its snapshot, from five minutes before it", async () => {
     const harness = await toolHarness();

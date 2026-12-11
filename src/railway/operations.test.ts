@@ -118,3 +118,23 @@ describe('Railway operations', () => {
     });
   });
 });
+
+// The fake API answers with whole objects whatever a document selects, so a
+// field the tools read but a document left out would pass every other test.
+describe('log documents', () => {
+  it.each([operations.DEPLOYMENT_LOGS, operations.ENVIRONMENT_LOGS])(
+    '$name selects what get_logs shows: timestamp, message and attributes',
+    (op) => {
+      const selected = new Set(selectedFields(op.document).map((field) => field.coordinate));
+      for (const coordinate of [
+        'Log.timestamp',
+        'Log.message',
+        'Log.attributes',
+        'LogAttribute.key',
+        'LogAttribute.value',
+      ]) {
+        expect(selected.has(coordinate), coordinate).toBe(true);
+      }
+    },
+  );
+});

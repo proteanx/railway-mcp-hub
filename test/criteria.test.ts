@@ -29,7 +29,20 @@ let api: { url: string; close(): Promise<void> };
 let server: HttpServer;
 
 beforeAll(async () => {
-  fake = new FakeRailway(twoProjects());
+  const world = twoProjects();
+  // A structured line carrying shop's secrets as fields: as JSON strings,
+  // with escaped slashes, nested in objects, and as an authorization header.
+  world.projects[0]?.environments[0]?.services[0]?.deployments[0]?.logs?.push({
+    timestamp: '2026-12-09T10:00:05Z',
+    message: 'request',
+    attributes: [
+      { key: 'db', value: '"postgresql:\\/\\/shop:hunter2-shop-db@db.internal:5432\\/shop"' },
+      { key: 'payment', value: '{"provider":{"key":"sk_live_shop_0123456789abcdef"}}' },
+      { key: 'headers', value: '{"authorization":"Bearer sk_live_shop_0123456789abcdef"}' },
+      { key: 'url', value: 'postgresql://shop:hunter2-shop-db@db.internal:5432/shop' },
+    ],
+  });
+  fake = new FakeRailway(world);
   api = await fake.listen();
   const json = standardConfigJson(api.url);
   (json.agents as Record<string, unknown>).deployer = {
@@ -157,6 +170,7 @@ describe.each(ERAS)('success criteria, %s protocol', (era) => {
       environment_id: 'production',
       service_id: 'api',
     });
+    expect(shopLogs.text).toContain('request db=');
     for (const secret of SHOP_SECRETS) {
       expect(shopLogs.text).not.toContain(secret);
       expect(config.text).not.toContain(secret);

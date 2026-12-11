@@ -13,6 +13,8 @@ export interface FakeLog {
   readonly timestamp: string;
   readonly message: string;
   readonly severity?: string;
+  /** A structured line's fields, as Railway gives them. */
+  readonly attributes?: readonly { readonly key: string; readonly value: string }[];
 }
 
 export interface FakeHttpLog {
@@ -561,8 +563,8 @@ function overLimit<T>(items: readonly T[], limit: unknown): T[] {
   return items.slice(Math.max(0, items.length - count));
 }
 
-function logLine(log: FakeLog): { timestamp: string; message: string } {
-  return { timestamp: log.timestamp, message: log.message };
+function logLine(log: FakeLog) {
+  return { timestamp: log.timestamp, message: log.message, attributes: log.attributes ?? [] };
 }
 
 function within(timestamp: string, start: unknown, end: unknown): boolean {

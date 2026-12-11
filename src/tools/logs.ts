@@ -6,8 +6,10 @@ import {
   DEPLOYMENTS,
   ENVIRONMENT_LOGS,
   HTTP_LOGS,
+  type LogLine,
 } from '../railway/operations.ts';
 import { serviceScope } from './args.ts';
+import { renderAttributes } from './attributes.ts';
 import { redactorFor } from './redact.ts';
 import { parseTime } from './time.ts';
 import { defineTool } from './tool.ts';
@@ -229,7 +231,7 @@ const TITLES = { build: 'Build', deploy: 'Deploy', http: 'Http' } as const;
 export const getLogs = defineTool({
   name: 'get_logs',
   description:
-    "Get build, deploy, or HTTP logs for a service's deployment. Set log_type to 'build', 'deploy', or 'http'. Supports filtering by level/search for build/deploy logs, and method/status/path/request_id for HTTP logs. If no deployment_id is provided, uses the latest deployment. Without the variables capability, the service's variable values and other credentials are scrubbed from the output.",
+    "Get build, deploy, or HTTP logs for a service's deployment. Set log_type to 'build', 'deploy', or 'http'. Supports filtering by level/search for build/deploy logs, and method/status/path/request_id for HTTP logs. If no deployment_id is provided, uses the latest deployment. A structured log line's fields follow its message as key=value. Without the variables capability, the service's variable values and other credentials are scrubbed from the output.",
   capability: null,
   inputSchema: getLogsInput,
   annotations: { title: 'Get logs', readOnlyHint: true, openWorldHint: true },
@@ -320,7 +322,7 @@ export const getLogs = defineTool({
         return { line: `[${log.timestamp}] ${text}`, text, path };
       });
     } else {
-      let logs: readonly { readonly timestamp: string; readonly message: string }[];
+      let logs: readonly LogLine[];
       if (logType === 'build') {
         const snapshotId = deployment.snapshotId;
         if (snapshotId === null || !SNAPSHOT_ID.test(snapshotId)) {
@@ -353,8 +355,11 @@ export const getLogs = defineTool({
         logs = data.deploymentLogs;
       }
       const kept = newest(logs, fetchCount);
+      // A structured line's fields follow its message as key=value pairs,
+      // scrubbed with it.
+      const scrub = redactor.scrubs;
       const messages = await redactor.redactAll(
-        kept.map((log) => log.message),
+        kept.map((log) => log.message + renderAttributes(log.attributes, scrub)),
         signal,
       );
       entries = kept.map((log, index) => {

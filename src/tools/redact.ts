@@ -198,6 +198,11 @@ export class Redactor {
       needles.length === 0 ? undefined : new RegExp(needles.map(escapeRegExp).join('|'), 'gi');
   }
 
+  /** Whether this redactor scrubs at all: false for a grant that may read variables. */
+  get scrubs(): boolean {
+    return this.#enabled;
+  }
+
   /** Leaves text as it is: for a grant that may read variables anyway. */
   static none(): Redactor {
     return new Redactor(false, new Map());

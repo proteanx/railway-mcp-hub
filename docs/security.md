@@ -16,7 +16,7 @@ does through the hub, which checks every call.
 | Threat | What stands against it |
 | --- | --- |
 | An agent reaches a project it wasn't granted | Every call resolves to one of the calling agent's grants or fails, with the same answer whether or not the target exists. Then the hub calls Railway with that grant's project token, which Railway itself confines to one environment |
-| An agent reads secrets | Without the `variables` capability the variable tools are absent, and the call that reads variable values is refused below the tools. Logs and settings are scrubbed of the service's variable values, current ones and those of the deployment whose logs are shown: in any letter case; raw, JSON-escaped (with or without escaped slashes), URL-encoded (loosely or strictly, `%20` or `+`), and line by line; 8 characters or longer, or 4 for a variable whose name says it is a secret (`PASSWORD`, `TOKEN`, `KEY`, …) unless the value is a plain word. Credential shapes are scrubbed too: passwords in URLs, secret query parameters and `key=value` pairs, authorization headers, bearer tokens, private keys, common token formats |
+| An agent reads secrets | Without the `variables` capability the variable tools are absent, and the call that reads variable values is refused below the tools. Logs and settings are scrubbed of the service's variable values, current ones and those of the deployment whose logs are shown: in any letter case; raw, JSON-escaped (with or without escaped slashes), URL-encoded (loosely or strictly, `%20` or `+`), and line by line; 8 characters or longer, or 4 for a variable whose name says it is a secret (`PASSWORD`, `TOKEN`, `KEY`, …) unless the value is a plain word. Credential shapes are scrubbed too: passwords in URLs, secret query parameters and `key=value` pairs, authorization headers, bearer tokens, private keys, common token formats. In a structured log line, a field whose name says it holds a credential (`password`, `authorization`, `cookie`, `apiKey`, …) is withheld at any depth of its JSON |
 | An agent uses search to test guesses at a secret | Without `variables`, search words and path filters never go to Railway: the hub applies them to lines it has already scrubbed, so a guess finds nothing |
 | An agent sends its own query | It can't: the hub sends only the GraphQL documents in its code, each validated against Railway's schema in the tests, with agent input passed only as variables |
 | A JSON field carries more than expected | Documents select explicit fields; an opaque field (a deployment's `meta`) is reduced to one value before it leaves the hub, and the tests refuse any undeclared one |
@@ -33,6 +33,7 @@ does through the hub, which checks every call.
 
 - **What scrubbing can't catch.** A secret that isn't a variable, a value
   printed in pieces or encoded otherwise (base64, `\u` escapes, a hash), a
+  structured field holding a credential under a name that doesn't say so, a
   value shorter than the floors above, a value the service no longer has
   when Railway doesn't return the deployment's own variables, and a sealed
   variable, which nobody can read back. Treat scrubbing as a strong filter,
