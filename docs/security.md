@@ -67,6 +67,9 @@ does through the hub, which checks every call.
 
 ## Running it
 
+- Run it as a service of its own: [running.md](running.md) has a systemd
+  unit that gives it its own user, no privileges and a read-only view of
+  the system.
 - Bind to loopback (the default) when the agents are on the same machine.
 - Anywhere else, put TLS in front: a reverse proxy, or a platform that
   terminates TLS for you. The hub serves plain HTTP and warns when bound to a

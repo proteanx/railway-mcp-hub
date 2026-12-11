@@ -140,6 +140,10 @@ use the shared server below.
    you trust or put TLS in front, and list the names agents reach it by in
    `server.allowedHosts`.
 
+   To keep it running in the background and start it at boot, run it as a
+   systemd service: [docs/running.md](docs/running.md) has the unit and
+   the steps.
+
 5. **Point each agent at it** with its own token, using the address and port
    the hub serves on:
 
@@ -208,6 +212,8 @@ resolves to.
   how it compares with Railway's own server.
 - [docs/security.md](docs/security.md): what the hub enforces, what it
   can't, and how to run it.
+- [docs/running.md](docs/running.md): running it as a systemd service, at
+  boot, confined to what it needs.
 - [docs/dependencies.md](docs/dependencies.md): why each dependency is here.
 
 ## Development

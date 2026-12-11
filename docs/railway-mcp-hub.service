@@ -1,0 +1,64 @@
+# A systemd unit that runs railway-mcp-hub at boot, restarts it if it fails,
+# and confines it to what it needs: reading its files and the network.
+# Setup and day-to-day use: docs/running.md.
+#
+# Install:  sudo cp railway-mcp-hub.service /etc/systemd/system/
+#           sudo systemctl daemon-reload
+#           sudo systemctl enable --now railway-mcp-hub
+# Logs:     journalctl -u railway-mcp-hub -f
+
+[Unit]
+Description=railway-mcp-hub, an MCP server for many agents, each confined to its Railway projects
+Documentation=https://github.com/proteanx/railway-mcp-hub
+# The hub asks Railway for every token's scope as it starts.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# A user of its own, which can read the configuration and nothing else of
+# value. To run it as your own user instead, change these two lines.
+User=railway-mcp-hub
+Group=railway-mcp-hub
+# Node 24's absolute path (`command -v node`); for an npm install of the hub,
+# its bin instead of node and dist/cli.js. The configuration's server block
+# sets the host and port; the .env beside it holds the Railway tokens.
+ExecStart=/usr/bin/node /opt/railway-mcp-hub/dist/cli.js serve --config /etc/railway-mcp-hub/hub.json
+# The hub stops cleanly on SIGTERM. It exits non-zero on a bad configuration
+# or when Railway can't be reached at start; it is tried again until it runs.
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=15
+
+# Sandboxing. Every line below takes something away the hub doesn't need;
+# `systemd-analyze security railway-mcp-hub` scores the result. Don't add
+# MemoryDenyWriteExecute: V8 compiles JavaScript to machine code as it runs.
+NoNewPrivileges=yes
+# No capabilities. Binding a port below 1024 would need
+# CAP_NET_BIND_SERVICE in both of these.
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# IP for agents and Railway; Unix and netlink sockets for name resolution.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
