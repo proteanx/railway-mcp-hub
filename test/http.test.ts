@@ -230,6 +230,21 @@ describe('HTTP: what the door refuses itself', () => {
     });
   });
 
+  it('leaves a body of another media type to the SDK, which refuses it', async () => {
+    const response = await post(
+      {
+        authorization: `Bearer ${AGENT_TOKENS.shop}`,
+        'content-type': 'application/json-patch+json',
+      },
+      PING,
+    );
+    expect(response.status).toBe(415);
+    const entries = logLines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(entries).toContainEqual(
+      expect.objectContaining({ event: 'mcp_request', message: 'POST', status: 415 }),
+    );
+  });
+
   it('answers a body that is not JSON with a parse error', async () => {
     const response = await post({ authorization: `Bearer ${AGENT_TOKENS.shop}` }, '{"jsonrpc":');
     expect(response.status).toBe(400);

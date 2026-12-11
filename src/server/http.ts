@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { type AddressInfo, isIP } from 'node:net';
 import { type NodeIncomingMessageLike, toNodeHandler } from '@modelcontextprotocol/node';
-import { type AuthInfo, createMcpHandler } from '@modelcontextprotocol/server';
+import { type AuthInfo, createMcpHandler, isJsonContentType } from '@modelcontextprotocol/server';
 import { parseBearerToken } from '../auth/tokens.ts';
 import type { Hub } from '../hub.ts';
 import { buildServer } from './mcp.ts';
@@ -208,7 +208,8 @@ export async function serveHttp(hub: Hub, options: HttpOptions): Promise<HttpSer
     // never arguments.
     let parsedBody: unknown;
     let described: ReturnType<typeof describeMessages> = { methods: [], tools: [], id: null };
-    if (req.method === 'POST' && /^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
+    // Read exactly the bodies the SDK would take as JSON; it refuses the rest.
+    if (req.method === 'POST' && isJsonContentType(req.headers['content-type'])) {
       const text = await readBody(req, MAX_BODY_BYTES);
       if (text === undefined) {
         refused(req, 'body too large');
