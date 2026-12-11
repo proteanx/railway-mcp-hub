@@ -299,6 +299,8 @@ export const getLogs = defineTool({
       readonly path?: string;
     }
     let entries: Entry[];
+    /** How many lines Railway returned, and the oldest one's time. */
+    let window: { readonly count: number; readonly oldest: string | undefined };
     if (logType === 'http') {
       const data = await api.execute(
         HTTP_LOGS,
@@ -312,6 +314,7 @@ export const getLogs = defineTool({
         signal,
       );
       const logs = newest(data.httpLogs, fetchCount);
+      window = { count: logs.length, oldest: logs[0]?.timestamp };
       const paths = await redactor.redactAll(
         logs.map((log) => log.path),
         signal,
@@ -355,6 +358,7 @@ export const getLogs = defineTool({
         logs = data.deploymentLogs;
       }
       const kept = newest(logs, fetchCount);
+      window = { count: kept.length, oldest: kept[0]?.timestamp };
       // A structured line's fields follow its message as key=value pairs,
       // scrubbed with it.
       const scrub = redactor.scrubs;
@@ -377,8 +381,18 @@ export const getLogs = defineTool({
       });
     }
     const output = newest(entries, lines).map((entry) => entry.line);
-    return output.length === 0
-      ? `No ${TITLES[logType]} logs found for deployment ${deployment.id}`
+    // A search in the hub sees only the newest lines Railway returns. When
+    // that window was full and fewer lines matched than were asked for, say
+    // how far back it reached, so that a miss isn't read as an absence.
+    const cut = filteringInHub && window.count >= fetchCount && output.length < lines;
+    const reach = `the newest ${fetchCount} lines, back to ${window.oldest}`;
+    const narrow = `narrow it with since and until, or ${logType === 'http' ? 'method, status or request_id' : 'level'}`;
+    if (output.length === 0) {
+      const none = `No ${TITLES[logType]} logs found for deployment ${deployment.id}`;
+      return cut ? `${none} in ${reach}. To search earlier, ${narrow}.` : none;
+    }
+    return cut
+      ? `${output.join('\n')}\n(The search covered ${reach}. To search earlier, ${narrow}.)`
       : output.join('\n');
   },
 });

@@ -66,7 +66,12 @@ are applied by the hub, to the scrubbed lines, over the newest 5,000 lines
 Railway returns: `search` then matches plain words and `"quoted phrases"`,
 all of which must appear. Railway's filter operators (`OR`, `-word`,
 `@field:value`, parentheses) need the `variables` capability, because a
-search sent to Railway could test guesses at a secret.
+search sent to Railway could test guesses at a secret. On a busy service
+5,000 lines may reach back only hours, so when that window was full and
+fewer lines matched than asked for, the answer says how far back it
+reached; narrow the window with `since` and `until`, or with a filter
+Railway applies (`level`; for HTTP logs `method`, `status` or
+`request_id`), to search earlier.
 
 ## `deploy`
 

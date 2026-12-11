@@ -352,6 +352,77 @@ describe('get_logs: structured logs', () => {
   });
 });
 
+describe('get_logs: a search in the hub past its window', () => {
+  /** shop's production api, with more lines than one search window holds. */
+  function busyWorld() {
+    const world = twoProjects();
+    const deployment = world.projects[0]?.environments[0]?.services[0]?.deployments[0];
+    if (deployment?.logs === undefined || deployment.httpLogs === undefined) {
+      throw new Error('fixture');
+    }
+    const at = (index: number) => new Date(Date.UTC(2026, 11, 9) + index * 1000).toISOString();
+    deployment.logs.length = 0;
+    deployment.httpLogs.length = 0;
+    for (let index = 0; index < 5010; index++) {
+      // The first lines, older than the window, are the only ones with "early".
+      const word = index < 5 ? 'early' : index % 1000 === 0 ? 'rare' : 'common';
+      deployment.logs.push({ timestamp: at(index), message: `${word} event ${index}` });
+      deployment.httpLogs.push({
+        timestamp: at(index),
+        method: 'GET',
+        path: index < 5 ? '/early' : '/common',
+        httpStatus: 200,
+        totalDuration: 1,
+      });
+    }
+    return world;
+  }
+
+  it('says how far back it looked when nothing matched', async () => {
+    const harness = await toolHarness(busyWorld());
+    const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, search: 'early' });
+    expect(result.text).toBe(
+      'No Deploy logs found for deployment dep-shop-api-2 in the newest 5000 lines, back to 2026-12-09T00:00:10.000Z. To search earlier, narrow it with since and until, or level.',
+    );
+  });
+
+  it('says so after fewer matches than asked for, and not when the window held them all', async () => {
+    const harness = await toolHarness(busyWorld());
+    const few = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, search: 'rare' });
+    expect(few.text.split('\n')).toEqual([
+      '[2026-12-09T00:16:40.000Z] rare event 1000',
+      '[2026-12-09T00:33:20.000Z] rare event 2000',
+      '[2026-12-09T00:50:00.000Z] rare event 3000',
+      '[2026-12-09T01:06:40.000Z] rare event 4000',
+      '[2026-12-09T01:23:20.000Z] rare event 5000',
+      '(The search covered the newest 5000 lines, back to 2026-12-09T00:00:10.000Z. To search earlier, narrow it with since and until, or level.)',
+    ]);
+    const enough = await harness.call(getLogs, 'shop-agent', {
+      ...PRODUCTION,
+      search: 'rare',
+      lines: 5,
+    });
+    expect(enough.text).not.toContain('The search covered');
+    const plain = await toolHarness();
+    expect(
+      (await plain.call(getLogs, 'shop-agent', { ...PRODUCTION, search: 'nothing-like-this' }))
+        .text,
+    ).toBe('No Deploy logs found for deployment dep-shop-api-2');
+  });
+
+  it('names the HTTP filters Railway applies', async () => {
+    const harness = await toolHarness(busyWorld());
+    const result = await harness.call(getLogs, 'shop-agent', {
+      ...PRODUCTION,
+      log_type: 'http',
+      path: '/early',
+    });
+    expect(result.text).toBe(
+      'No Http logs found for deployment dep-shop-api-2 in the newest 5000 lines, back to 2026-12-09T00:00:10.000Z. To search earlier, narrow it with since and until, or method, status or request_id.',
+    );
+  });
+});
+
 describe('get_logs: build logs', () => {
   it("reads the deployment's build from its snapshot, from five minutes before it", async () => {
     const harness = await toolHarness();
