@@ -285,3 +285,97 @@ export const VARIABLES_FOR_SERVICE_DEPLOYMENT = query<
   opaqueFields: ['Query.variablesForServiceDeployment'],
   returnsVariableValues: true,
 });
+
+// --- Logs --------------------------------------------------------------------
+
+export interface LogLine {
+  readonly timestamp: string;
+  readonly message: string;
+}
+
+export interface DeploymentLogsData {
+  readonly deploymentLogs: readonly LogLine[];
+}
+
+export interface DeploymentLogsVariables {
+  readonly deploymentId: string;
+  readonly limit: number;
+  readonly filter: string | null;
+  readonly startDate: string | null;
+  readonly endDate: string | null;
+}
+
+/** A deployment's runtime logs, oldest first. */
+export const DEPLOYMENT_LOGS = query<DeploymentLogsData, DeploymentLogsVariables>({
+  name: 'DeploymentLogs',
+  document: `query DeploymentLogs($deploymentId: String!, $limit: Int, $filter: String, $startDate: DateTime, $endDate: DateTime) {
+  deploymentLogs(deploymentId: $deploymentId, limit: $limit, filter: $filter, startDate: $startDate, endDate: $endDate) {
+    timestamp
+    message
+  }
+}`,
+});
+
+export interface EnvironmentLogsData {
+  readonly environmentLogs: readonly LogLine[];
+}
+
+export interface AnchoredWindow {
+  readonly beforeLimit: number;
+  readonly beforeDate: string | null;
+  readonly anchorDate: string | null;
+  readonly afterDate: string | null;
+  readonly afterLimit: number | null;
+}
+
+/**
+ * An environment's logs in a window, oldest first. The hub uses it for build
+ * logs, scoped to one deployment's snapshot as Railway's own CLI does.
+ */
+export const ENVIRONMENT_LOGS = query<
+  EnvironmentLogsData,
+  AnchoredWindow & { readonly environmentId: string; readonly filter: string }
+>({
+  name: 'EnvironmentLogs',
+  document: `query EnvironmentLogs($environmentId: String!, $filter: String, $beforeLimit: Int, $beforeDate: String, $anchorDate: String, $afterDate: String, $afterLimit: Int) {
+  environmentLogs(environmentId: $environmentId, filter: $filter, beforeLimit: $beforeLimit, beforeDate: $beforeDate, anchorDate: $anchorDate, afterDate: $afterDate, afterLimit: $afterLimit) {
+    timestamp
+    message
+  }
+}`,
+});
+
+export interface HttpLogLine {
+  readonly timestamp: string;
+  readonly method: string;
+  readonly path: string;
+  readonly httpStatus: number;
+  readonly totalDuration: number;
+}
+
+export interface HttpLogsData {
+  readonly httpLogs: readonly HttpLogLine[];
+}
+
+/** A deployment's HTTP request logs, oldest first. */
+export const HTTP_LOGS = query<
+  HttpLogsData,
+  {
+    readonly deploymentId: string;
+    readonly filter: string | null;
+    readonly beforeLimit: number;
+    readonly beforeDate: string | null;
+    readonly anchorDate: string | null;
+  }
+>({
+  name: 'HttpLogs',
+  document: `query HttpLogs($deploymentId: String!, $filter: String, $beforeLimit: Int, $beforeDate: String, $anchorDate: String) {
+  httpLogs(deploymentId: $deploymentId, filter: $filter, beforeLimit: $beforeLimit, beforeDate: $beforeDate, anchorDate: $anchorDate) {
+    timestamp
+    method
+    path
+    httpStatus
+    totalDuration
+  }
+}`,
+});

@@ -217,6 +217,39 @@ export class FakeRailway {
         variablesForServiceDeployment: { ...serviceIn(scope, variables.serviceId).variables },
       };
     });
+    this.on('DeploymentLogs', (variables, scope) => {
+      const deployment = this.deploymentIn(scope, variables.deploymentId);
+      const logs = (deployment.logs ?? []).filter(
+        (log) =>
+          matchesFilter(log, variables.filter) &&
+          within(log.timestamp, variables.startDate, variables.endDate),
+      );
+      return { deploymentLogs: overLimit(logs, variables.limit).map(logLine) };
+    });
+    this.on('EnvironmentLogs', (variables, scope) => {
+      requireEnvironment(variables, scope);
+      const filter = String(variables.filter ?? '');
+      const snapshot = /@snapshot:([A-Za-z0-9-]+)/.exec(filter)?.[1];
+      const deployment = scope.environment.services
+        .flatMap((service) => service.deployments)
+        .find((d) => snapshot !== undefined && d.snapshotId === snapshot);
+      const rest = filter.replace(/\(@snapshot:\S+ OR @replica:\S+\)/, '');
+      const logs = (deployment?.buildLogs ?? []).filter(
+        (log) =>
+          matchesFilter(log, rest) &&
+          within(log.timestamp, variables.beforeDate, variables.anchorDate),
+      );
+      return { environmentLogs: overLimit(logs, variables.beforeLimit).map(logLine) };
+    });
+    this.on('HttpLogs', (variables, scope) => {
+      const deployment = this.deploymentIn(scope, variables.deploymentId);
+      const logs = (deployment.httpLogs ?? []).filter(
+        (log) =>
+          matchesHttpFilter(log, variables.filter) &&
+          within(log.timestamp, variables.beforeDate, variables.anchorDate),
+      );
+      return { httpLogs: overLimit(logs, variables.beforeLimit) };
+    });
     this.on('EnvironmentStatus', (variables, scope) => {
       requireEnvironment(variables, scope);
       return {
@@ -297,6 +330,15 @@ export class FakeRailway {
     return undefined;
   }
 
+  /** A deployment of the token's environment, or a refusal like Railway's. */
+  deploymentIn(scope: Scope, id: unknown): FakeDeployment {
+    const found = this.findDeployment(String(id));
+    if (found === undefined || found.environment !== scope.environment) {
+      throw new FakeGraphQLError(NOT_AUTHORIZED);
+    }
+    return found.deployment;
+  }
+
   /** The tokens that reached the API, in order. */
   tokensUsed(): (string | undefined)[] {
     return this.calls.map((call) => call.token);
@@ -352,6 +394,63 @@ export class FakeRailway {
         ),
     };
   }
+}
+
+/** Railway returns one line more than the limit asks for. */
+function overLimit<T>(items: readonly T[], limit: unknown): T[] {
+  const count = typeof limit === 'number' ? limit + 1 : items.length;
+  return items.slice(Math.max(0, items.length - count));
+}
+
+function logLine(log: FakeLog): { timestamp: string; message: string } {
+  return { timestamp: log.timestamp, message: log.message };
+}
+
+function within(timestamp: string, start: unknown, end: unknown): boolean {
+  const at = Date.parse(timestamp);
+  return (
+    (typeof start !== 'string' || at >= Date.parse(start)) &&
+    (typeof end !== 'string' || at <= Date.parse(end))
+  );
+}
+
+/** The terms of a filter: `@field:value`, quoted phrases and words, ANDed. */
+function filterTerms(filter: unknown): string[] {
+  if (typeof filter !== 'string') {
+    return [];
+  }
+  return (filter.replace(/[()]/g, ' ').match(/@\w+:\S+|"[^"]*"|\S+/g) ?? [])
+    .filter((term) => term !== 'AND')
+    .map((term) => term.replace(/^"|"$/g, ''));
+}
+
+/** A small subset of Railway's log filter syntax: enough for the hub's own filters. */
+function matchesFilter(log: FakeLog, filter: unknown): boolean {
+  return filterTerms(filter).every((term) =>
+    term.startsWith('@level:')
+      ? log.severity === term.slice('@level:'.length)
+      : log.message.toLowerCase().includes(term.toLowerCase()),
+  );
+}
+
+function matchesHttpFilter(log: FakeHttpLog, filter: unknown): boolean {
+  return filterTerms(filter).every((term) => {
+    const [, field, value = ''] = /^@(\w+):(.*)$/.exec(term) ?? [];
+    switch (field) {
+      case 'method':
+        return log.method === value;
+      case 'path':
+        return log.path.startsWith(value);
+      case 'httpStatus':
+        return value.startsWith('>=')
+          ? log.httpStatus >= Number(value.slice(2))
+          : log.httpStatus === Number(value);
+      case 'requestId':
+        return false;
+      default:
+        return `${log.method} ${log.path}`.toLowerCase().includes(term.toLowerCase());
+    }
+  });
 }
 
 /** Refuses a request for another project or environment than the token's. */
@@ -411,6 +510,61 @@ export function twoProjects(): FakeWorld {
                       commitMessage: 'fix checkout',
                       reason: 'deploy',
                     },
+                    logs: [
+                      {
+                        timestamp: '2026-12-09T10:00:01Z',
+                        message: 'starting api on port 8080',
+                        severity: 'info',
+                      },
+                      {
+                        timestamp: '2026-12-09T10:00:02Z',
+                        message:
+                          'connecting to postgresql://shop:hunter2-shop-db@db.internal:5432/shop',
+                        severity: 'info',
+                      },
+                      {
+                        timestamp: '2026-12-09T10:00:03Z',
+                        message: 'payment failed: key sk_live_shop_0123456789abcdef rejected',
+                        severity: 'error',
+                      },
+                      {
+                        timestamp: '2026-12-09T10:00:04Z',
+                        message: 'request timeout after 30s',
+                        severity: 'warn',
+                      },
+                    ],
+                    buildLogs: [
+                      { timestamp: '2026-12-09T09:57:00Z', message: 'installing dependencies' },
+                      {
+                        timestamp: '2026-12-09T09:58:00Z',
+                        message: 'warning: deprecated api',
+                        severity: 'warn',
+                      },
+                      { timestamp: '2026-12-09T09:59:00Z', message: 'build complete' },
+                    ],
+                    httpLogs: [
+                      {
+                        timestamp: '2026-12-09T10:01:00Z',
+                        method: 'GET',
+                        path: '/api/products',
+                        httpStatus: 200,
+                        totalDuration: 12,
+                      },
+                      {
+                        timestamp: '2026-12-09T10:02:00Z',
+                        method: 'POST',
+                        path: '/api/checkout',
+                        httpStatus: 500,
+                        totalDuration: 340,
+                      },
+                      {
+                        timestamp: '2026-12-09T10:03:00Z',
+                        method: 'GET',
+                        path: '/hook?token=abc123secret',
+                        httpStatus: 204,
+                        totalDuration: 5,
+                      },
+                    ],
                   },
                   {
                     id: 'dep-shop-api-1',
@@ -448,6 +602,15 @@ export function twoProjects(): FakeWorld {
                     id: 'dep-shop-api-staging-1',
                     status: 'SUCCESS',
                     createdAt: '2026-12-09T09:00:00.000Z',
+                    logs: [
+                      {
+                        timestamp: '2026-12-09T09:00:01Z',
+                        message:
+                          'connecting to postgresql://shop:staging-pass-123@db.internal/shop',
+                        severity: 'info',
+                      },
+                      { timestamp: '2026-12-09T09:00:02Z', message: 'boom', severity: 'error' },
+                    ],
                   },
                 ],
               },

@@ -1,0 +1,287 @@
+import { describe, expect, it } from 'vitest';
+import { NOW, toolHarness } from '../../test/tools.ts';
+import { anchoredWindow, checkSearch, getLogs, newest, searchTerms } from './logs.ts';
+
+const PRODUCTION = { environment_id: 'production', service_id: 'api' } as const;
+
+function lastCall(harness: Awaited<ReturnType<typeof toolHarness>>, operation: string) {
+  const calls = harness.fake.calls.filter((call) => call.operation === operation);
+  return calls[calls.length - 1];
+}
+
+describe('get_logs: deploy logs', () => {
+  it("returns the latest deployment's logs, scrubbed, in the official format", async () => {
+    const harness = await toolHarness();
+    const result = await harness.call(getLogs, 'shop-agent', PRODUCTION);
+    expect(result).toEqual({
+      isError: false,
+      text: [
+        '[2026-12-09T10:00:01Z] starting api on port 8080',
+        '[2026-12-09T10:00:02Z] connecting to [REDACTED:DATABASE_URL]',
+        '[2026-12-09T10:00:03Z] payment failed: key [REDACTED:STRIPE_SECRET_KEY] rejected',
+        '[2026-12-09T10:00:04Z] request timeout after 30s',
+      ].join('\n'),
+    });
+    expect(lastCall(harness, 'DeploymentLogs')?.variables).toEqual({
+      deploymentId: 'dep-shop-api-2',
+      limit: 100,
+      filter: null,
+      startDate: null,
+      endDate: null,
+    });
+    expect(new Set(harness.fake.tokensUsed())).toEqual(new Set(['token-shop-production']));
+  });
+
+  it('keeps the newest lines, trimming the extra one Railway sends', async () => {
+    const harness = await toolHarness();
+    const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, lines: 2 });
+    expect(result.text.split('\n')).toEqual([
+      '[2026-12-09T10:00:03Z] payment failed: key [REDACTED:STRIPE_SECRET_KEY] rejected',
+      '[2026-12-09T10:00:04Z] request timeout after 30s',
+    ]);
+  });
+
+  it('sends the level filter to Railway', async () => {
+    const harness = await toolHarness();
+    const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, level: 'ERROR' });
+    expect(lastCall(harness, 'DeploymentLogs')?.variables.filter).toBe('@level:error');
+    expect(result.text).toBe(
+      '[2026-12-09T10:00:03Z] payment failed: key [REDACTED:STRIPE_SECRET_KEY] rejected',
+    );
+  });
+
+  it('gives a grant with variables the logs as they are, and its search to Railway', async () => {
+    const harness = await toolHarness();
+    const result = await harness.call(getLogs, 'shop-agent', {
+      environment_id: 'staging',
+      search: 'connecting',
+      level: 'info',
+    });
+    expect(result.text).toBe(
+      '[2026-12-09T09:00:01Z] connecting to postgresql://shop:staging-pass-123@db.internal/shop',
+    );
+    expect(lastCall(harness, 'DeploymentLogs')?.variables.filter).toBe('@level:info (connecting)');
+    expect(
+      harness.fake.calls.some((call) => call.operation === 'VariablesForServiceDeployment'),
+    ).toBe(false);
+  });
+
+  it('accepts a deployment ID alone, and refuses one from elsewhere', async () => {
+    const harness = await toolHarness();
+    const alone = await harness.call(getLogs, 'shop-agent', {
+      environment_id: 'production',
+      deployment_id: 'dep-shop-api-2',
+      lines: 1,
+    });
+    expect(alone.text).toBe('[2026-12-09T10:00:04Z] request timeout after 30s');
+    const elsewhere = await harness.call(getLogs, 'blog-agent', {
+      deployment_id: 'dep-shop-api-2',
+    });
+    expect(elsewhere).toEqual({
+      isError: true,
+      text: 'Deployment "dep-shop-api-2" is not in environment production of project blog.',
+    });
+    expect(harness.fake.calls.filter((call) => call.operation === 'DeploymentLogs')).toHaveLength(
+      1,
+    );
+  });
+
+  it('passes the time window, and refuses a bad one', async () => {
+    const harness = await toolHarness();
+    await harness.call(getLogs, 'shop-agent', {
+      ...PRODUCTION,
+      since: '2h',
+      until: '2026-12-10T11:30:00Z',
+    });
+    expect(lastCall(harness, 'DeploymentLogs')?.variables).toMatchObject({
+      startDate: new Date(NOW - 2 * 3_600_000).toISOString(),
+      endDate: '2026-12-10T11:30:00.000Z',
+    });
+    expect(
+      (await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, since: 'yesterday' })).text,
+    ).toMatch(/^Invalid time format: 'yesterday'/);
+    expect(
+      (await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, since: '1h', until: '2h' })).text,
+    ).toBe('since must be earlier than until.');
+  });
+});
+
+describe('get_logs: search without the variables capability', () => {
+  it('matches words in the hub, on scrubbed lines, and never sends them to Railway', async () => {
+    const harness = await toolHarness();
+    const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, search: 'TIMEOUT' });
+    expect(result.text).toBe('[2026-12-09T10:00:04Z] request timeout after 30s');
+    expect(lastCall(harness, 'DeploymentLogs')?.variables).toMatchObject({
+      limit: 5000,
+      filter: null,
+    });
+  });
+
+  it('cannot be used to test guesses at a secret', async () => {
+    const harness = await toolHarness();
+    for (const search of ['sk_live_shop', 'hunter2', '"sk_live_shop_0123456789abcdef"']) {
+      const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, search });
+      expect(result).toEqual({
+        isError: false,
+        text: 'No Deploy logs found for deployment dep-shop-api-2',
+      });
+    }
+    for (const call of harness.fake.calls) {
+      expect(JSON.stringify(call.variables)).not.toContain('sk_live');
+      expect(JSON.stringify(call.variables)).not.toContain('hunter2');
+    }
+  });
+
+  it("refuses Railway's filter operators", async () => {
+    const harness = await toolHarness();
+    for (const search of ['a OR b', '-noise', '@level:error', '(a b)']) {
+      const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, search });
+      expect(result.isError).toBe(true);
+      expect(result.text).toMatch(/^Without the variables capability, search matches plain words/);
+    }
+  });
+});
+
+describe('get_logs: argument checks', () => {
+  it('refuses filters that belong to another log type, before calling Railway', async () => {
+    const harness = await toolHarness();
+    expect((await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, status: '500' })).text).toBe(
+      'status filters HTTP logs; pass log_type "http" to use it.',
+    );
+    expect(
+      (await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, method: 'get', path: '/x' }))
+        .text,
+    ).toBe('method, path filter HTTP logs; pass log_type "http" to use them.');
+    expect(
+      (
+        await harness.call(getLogs, 'shop-agent', {
+          ...PRODUCTION,
+          log_type: 'http',
+          level: 'error',
+        })
+      ).text,
+    ).toBe('level filters build and deploy logs, not HTTP logs.');
+    expect(harness.fake.calls).toHaveLength(0);
+  });
+
+  it('refuses malformed filter values', async () => {
+    const harness = await toolHarness();
+    for (const args of [
+      { level: 'fatal' },
+      { log_type: 'http', method: 'BREW' },
+      { log_type: 'http', status: '5xx' },
+      { log_type: 'http', path: 'api' },
+      { log_type: 'http', path: '/a b' },
+      { log_type: 'http', request_id: 'a b' },
+      { lines: 5001 },
+      { log_type: 'trace' },
+    ]) {
+      const result = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, ...args });
+      expect(result.isError, JSON.stringify(args)).toBe(true);
+      expect(result.text).toMatch(/^Invalid arguments:/);
+    }
+  });
+});
+
+describe('get_logs: HTTP logs', () => {
+  it('formats requests, scrubs secrets in paths, and filters by path in the hub', async () => {
+    const harness = await toolHarness();
+    const all = await harness.call(getLogs, 'shop-agent', { ...PRODUCTION, log_type: 'http' });
+    expect(all.text).toBe(
+      [
+        '[2026-12-09T10:01:00Z] GET /api/products 200 12ms',
+        '[2026-12-09T10:02:00Z] POST /api/checkout 500 340ms',
+        '[2026-12-09T10:03:00Z] GET /hook?token=[REDACTED] 204 5ms',
+      ].join('\n'),
+    );
+    const filtered = await harness.call(getLogs, 'shop-agent', {
+      ...PRODUCTION,
+      log_type: 'http',
+      method: 'post',
+      status: '>=500',
+      path: '/api',
+    });
+    expect(filtered.text).toBe('[2026-12-09T10:02:00Z] POST /api/checkout 500 340ms');
+    expect(lastCall(harness, 'HttpLogs')?.variables).toEqual({
+      deploymentId: 'dep-shop-api-2',
+      filter: '@method:POST @httpStatus:>=500',
+      beforeLimit: 5000,
+      beforeDate: null,
+      anchorDate: null,
+    });
+  });
+});
+
+describe('get_logs: build logs', () => {
+  it("reads the deployment's build from its snapshot, from five minutes before it", async () => {
+    const harness = await toolHarness();
+    const result = await harness.call(getLogs, 'shop-agent', {
+      ...PRODUCTION,
+      log_type: 'build',
+      level: 'warn',
+    });
+    expect(result.text).toBe('[2026-12-09T09:58:00Z] warning: deprecated api');
+    expect(lastCall(harness, 'EnvironmentLogs')?.variables).toEqual({
+      environmentId: 'env-shop-prod',
+      filter: '(@level:warn) (@snapshot:snap-shop-api-2 OR @replica:snap-shop-api-2)',
+      beforeLimit: 100,
+      beforeDate: '2026-12-09T09:55:00.000Z',
+      anchorDate: new Date(NOW).toISOString(),
+      afterDate: new Date(NOW).toISOString(),
+      afterLimit: 0,
+    });
+  });
+
+  it('says so when a deployment has no build', async () => {
+    const harness = await toolHarness();
+    const result = await harness.call(getLogs, 'shop-agent', {
+      environment_id: 'production',
+      service_id: 'worker',
+      log_type: 'build',
+    });
+    expect(result).toEqual({
+      isError: true,
+      text: 'Deployment "dep-shop-worker-1" has no build logs.',
+    });
+  });
+});
+
+describe('log helpers', () => {
+  it('checks that a search is balanced', () => {
+    expect(() => checkSearch('a (b OR c) "d (e"')).not.toThrow();
+    for (const bad of ['a) OR (b', '(a', '"a', 'a\nb', ')(']) {
+      expect(() => checkSearch(bad), bad).toThrow(/unbalanced/);
+    }
+  });
+
+  it('splits a search into words and phrases', () => {
+    expect(searchTerms('Timeout "Bad Gateway" AND db')).toEqual(['timeout', 'bad gateway', 'db']);
+    expect(searchTerms('""')).toEqual([]);
+  });
+
+  it("builds Railway's anchored window as its CLI does", () => {
+    const now = new Date(NOW);
+    const start = new Date('2026-12-10T10:00:00Z');
+    const end = new Date('2026-12-10T11:00:00Z');
+    expect(anchoredWindow(50, undefined, undefined, now)).toEqual({
+      beforeLimit: 50,
+      beforeDate: null,
+      anchorDate: null,
+      afterDate: null,
+      afterLimit: null,
+    });
+    expect(anchoredWindow(50, start, end, now)).toMatchObject({
+      beforeDate: start.toISOString(),
+      anchorDate: end.toISOString(),
+      afterDate: end.toISOString(),
+      afterLimit: 0,
+    });
+    expect(anchoredWindow(50, undefined, end, now).beforeDate).toBe('1970-01-01T00:00:00.000Z');
+    expect(anchoredWindow(50, start, undefined, now).anchorDate).toBe(now.toISOString());
+  });
+
+  it('keeps the newest items', () => {
+    expect(newest([1, 2, 3, 4], 2)).toEqual([3, 4]);
+    expect(newest([1], 5)).toEqual([1]);
+  });
+});
