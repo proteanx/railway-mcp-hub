@@ -91,7 +91,14 @@ describe('set_variables', () => {
 
   it('refuses bad maps before calling Railway', async () => {
     const harness = await toolHarness();
-    for (const variables of [{}, { 'HAS SPACE': 'x' }, { 'A=B': 'x' }, { A: 1 }, 'A=b']) {
+    for (const variables of [
+      {},
+      { 'HAS SPACE': 'x' },
+      { 'A=B': 'x' },
+      { A: 1 },
+      'A=b',
+      JSON.parse('{"__proto__":"x","A":"b"}') as unknown,
+    ]) {
       const result = await harness.call(setVariables, 'shop-agent', {
         environment_id: 'staging',
         variables,

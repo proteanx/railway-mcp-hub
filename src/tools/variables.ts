@@ -62,16 +62,31 @@ export const setVariables = defineTool({
   inputSchema: z.strictObject({
     ...serviceScope,
     variables: z
-      .record(
+      .preprocess(
+        // Zod drops a "__proto__" key from a record without a word, which
+        // would report a variable set that wasn't; refuse it before then.
+        (value, ctx) => {
+          if (value !== null && typeof value === 'object' && Object.hasOwn(value, '__proto__')) {
+            ctx.addIssue({ code: 'custom', message: 'can\'t hold a variable named "__proto__"' });
+            return z.NEVER;
+          }
+          return value;
+        },
         z
-          .string()
-          .regex(/^[^\s=]{1,256}$/, 'must be a name without spaces or "=", at most 256 characters'),
-        z.string().max(MAX_VALUE_LENGTH, `must be at most ${MAX_VALUE_LENGTH} characters`),
-      )
-      .refine((map) => Object.keys(map).length > 0, 'needs at least one variable')
-      .refine(
-        (map) => Object.keys(map).length <= MAX_VARIABLES,
-        `may set at most ${MAX_VARIABLES} variables at once`,
+          .record(
+            z
+              .string()
+              .regex(
+                /^[^\s=]{1,256}$/,
+                'must be a name without spaces or "=", at most 256 characters',
+              ),
+            z.string().max(MAX_VALUE_LENGTH, `must be at most ${MAX_VALUE_LENGTH} characters`),
+          )
+          .refine((map) => Object.keys(map).length > 0, 'needs at least one variable')
+          .refine(
+            (map) => Object.keys(map).length <= MAX_VARIABLES,
+            `may set at most ${MAX_VARIABLES} variables at once`,
+          ),
       )
       .describe('Map of variable names to values to set.'),
     skip_deploys: lenientBoolean('If true, skip triggering redeploys after setting variables.'),
