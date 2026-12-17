@@ -1,6 +1,6 @@
 {
   "name": "railway-mcp-hub",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "One MCP server for many AI agents, each confined to its own Railway projects, read-only and secret-free by default",
   "license": "MIT",
   "type": "module",
@@ -27,7 +27,9 @@
     "node": ">=24 <25"
   },
   "scripts": {
+    "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
     "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm clean && pnpm build",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome check",
     "lint:fix": "biome check --write",
